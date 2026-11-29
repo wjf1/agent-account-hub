@@ -20,6 +20,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/accounts/{id}/snapshots", s.snapshots)
 	s.mux.HandleFunc("POST /api/qoder/device/start", s.qoderStart)
 	s.mux.HandleFunc("GET /api/qoder/device/poll", s.qoderPoll)
+	s.mux.HandleFunc("POST /api/doubao/login", s.doubaoLogin)
 	s.mux.HandleFunc("POST /api/sync", s.sync)
 	s.mux.HandleFunc("GET /api/logs", s.logs)
 }

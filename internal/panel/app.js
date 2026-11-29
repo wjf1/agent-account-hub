@@ -203,21 +203,51 @@
     loadAll();
   });
 
-  // ---- 添加 Qoder 账号（设备授权两段式） ----
+  // ---- 添加账号（Qoder 设备授权两段式 / 豆包 Cookie） ----
   var addPollTm = null;
   function addStart() {
     $('addVeil').classList.add('show');
-    $('addBody').textContent = '正在发起授权…';
-    api('POST', '/api/qoder/device/start').then(function (r) {
+    var platform = $('addPlatform').value;
+    if (platform === 'doubao') {
+      renderDoubaoForm();
+      return;
+    }
+    var region = platform === 'qoder-global' ? 'global' : 'cn';
+    $('addBody').textContent = '正在发起' + (region === 'global' ? '国际版' : '中国版') + '授权…';
+    api('POST', '/api/qoder/device/start?region=' + region).then(function (r) {
       var j = r.json;
       if (!j.ok) { $('addBody').textContent = j.error || '发起失败'; return; }
       $('addBody').innerHTML =
-        '1. 打开授权页（用已登录 Qoder 的浏览器）并确认：<a class="link" target="_blank" rel="noopener" href="' + esc(j.url) + '">' + esc(j.url) + '</a>' +
+        '1. 打开授权页（用已登录 Qoder ' + (region === 'global' ? '国际版' : '中国版') + ' 的浏览器）并确认：<a class="link" target="_blank" rel="noopener" href="' + esc(j.url) + '">' + esc(j.url) + '</a>' +
         '2. 确认后本页自动完成入池：<span class="spin"></span>等待授权确认…';
       pollAdd(j.session);
     }).catch(function (e) {
       $('addBody').textContent = e.message;
     });
+  }
+  function renderDoubaoForm() {
+    $('addBody').innerHTML =
+      '<div class="add-hint">浏览器登录 doubao.com → F12 → Network → 任意请求 → 复制整串 Cookie（必须含 <code>sessionid</code> 或 <code>sessionid_ss</code>）。Cookie 等同登录态，仅加密存本机。</div>' +
+      '<textarea id="addCookie" placeholder="sessionid=...; sessionid_ss=...; ..."></textarea>' +
+      '<button id="addCookieSubmit">校验并入池</button>' +
+      '<div id="addCookieState" class="state"></div>';
+    document.getElementById('addCookieSubmit').addEventListener('click', addDoubao);
+  }
+  function addDoubao() {
+    var cookie = document.getElementById('addCookie').value.trim();
+    var state = document.getElementById('addCookieState');
+    if (!cookie) { state.textContent = '请先粘贴 Cookie'; return; }
+    state.textContent = '校验中…';
+    api('POST', '/api/doubao/login', { cookie: cookie }).then(function (r) {
+      var j = r.json;
+      if (j.ok) {
+        toast('豆包账号已入池: ' + (j.account_id || ''));
+        addClose();
+        loadAll();
+      } else {
+        state.textContent = j.error || '入池失败';
+      }
+    }).catch(function (e) { state.textContent = e.message; });
   }
   function pollAdd(session) {
     addPollTm = setTimeout(function () {
@@ -243,6 +273,8 @@
   }
   $('btnAdd').addEventListener('click', addStart);
   $('addClose').addEventListener('click', addClose);
+  // 平台切换时重渲染表单。
+  $('addPlatform').addEventListener('change', addStart);
 
   // ---- 积分趋势 ----
   function showTrend(id) {

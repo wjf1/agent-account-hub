@@ -28,7 +28,17 @@ func TestIndexHTMLUniqueIDs(t *testing.T) {
 	}
 }
 
-// TestAppJSIDsExist 断言 app.js 里 getElementById 引用的 id 都在 index.html 里存在。
+// dynamicIDs 是 app.js 运行时动态渲染进 #addBody 的元素 id。
+// 它们不在静态 index.html 里（模板唯一、无重名风险），测试按白名单放行；
+// 若往 index.html 静态区新增同名 id，TestIndexHTMLUniqueIDs 之外的语义不变。
+var dynamicIDs = map[string]bool{
+	"addCookie":       true,
+	"addCookieSubmit": true,
+	"addCookieState":  true,
+}
+
+// TestAppJSIDsExist 断言 app.js 里 getElementById 引用的 id 都在 index.html 里存在
+// （动态渲染的 id 见 dynamicIDs 白名单）。
 func TestAppJSIDsExist(t *testing.T) {
 	html, _ := embedFS.ReadFile("index.html")
 	js, _ := embedFS.ReadFile("app.js")
@@ -36,6 +46,9 @@ func TestAppJSIDsExist(t *testing.T) {
 	re := regexp.MustCompile(`getElementById\('([A-Za-z0-9_-]+)'\)`)
 	for _, m := range re.FindAllStringSubmatch(string(js), -1) {
 		id := m[1]
+		if dynamicIDs[id] {
+			continue
+		}
 		if !strings.Contains(h, `id="`+id+`"`) {
 			t.Errorf("app.js 引用了 index.html 中不存在的 id: %q", id)
 		}
@@ -44,6 +57,9 @@ func TestAppJSIDsExist(t *testing.T) {
 	re2 := regexp.MustCompile(`\$\('([A-Za-z0-9_-]+)'\)`)
 	for _, m := range re2.FindAllStringSubmatch(string(js), -1) {
 		id := m[1]
+		if dynamicIDs[id] {
+			continue
+		}
 		if !strings.Contains(h, `id="`+id+`"`) {
 			t.Errorf("app.js $() 引用了 index.html 中不存在的 id: %q", id)
 		}

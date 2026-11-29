@@ -3,12 +3,15 @@ package panel
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
 
 	"github.com/wjf1/agent-account-hub/internal/core"
 	"github.com/wjf1/agent-account-hub/internal/provider"
+	"github.com/wjf1/agent-account-hub/internal/providers/doubao"
 	"github.com/wjf1/agent-account-hub/internal/providers/qoder"
 	"github.com/wjf1/agent-account-hub/internal/store"
 )
@@ -107,6 +110,11 @@ func (s *Server) qoderPoll(w http.ResponseWriter, r *http.Request) {
 
 // saveQoderCred 把新凭据写入 store（已有账号只更新凭据）。
 func (s *Server) saveQoderCred(cred *provider.Credential) (string, error) {
+	return s.saveCred(cred, "Qoder ")
+}
+
+// saveCred 通用凭据入池：已有账号只更新凭据，新账号整条入池。
+func (s *Server) saveCred(cred *provider.Credential, labelPrefix string) (string, error) {
 	id := store.MakeID(cred.Platform, cred.Region, cred.AccountID)
 	if _, ok := s.h.Store().Get(id); ok {
 		return id, s.h.Store().UpdateCredential(id, cred)
@@ -115,7 +123,7 @@ func (s *Server) saveQoderCred(cred *provider.Credential) (string, error) {
 		Platform:   cred.Platform,
 		Region:     cred.Region,
 		AccountID:  cred.AccountID,
-		Label:      "Qoder " + cred.AccountID,
+		Label:      labelPrefix + cred.AccountID,
 		Enabled:    true,
 		Credential: cred,
 	}
@@ -123,4 +131,42 @@ func (s *Server) saveQoderCred(cred *provider.Credential) (string, error) {
 		return "", err
 	}
 	return acc.ID, nil
+}
+
+// doubaoLogin POST /api/doubao/login {"cookie": "..."}：校验 Cookie 并入池。
+// Cookie 不落日志、不进错误信息。
+func (s *Server) doubaoLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cookie string `json:"cookie"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
+		errJSON(w, http.StatusBadRequest, "请求体非法")
+		return
+	}
+	p, ok := s.h.Registry().Get(core.PlatformDoubao)
+	if !ok {
+		errJSON(w, http.StatusNotImplemented, "豆包 provider 未启用（config.doubao.enabled）")
+		return
+	}
+	dp, dok := p.(*doubao.Provider)
+	if !dok {
+		errJSON(w, http.StatusInternalServerError, "provider 类型断言失败")
+		return
+	}
+	cred, err := dp.Login(r.Context(), "cookie", map[string]string{"cookie": body.Cookie}, nil)
+	if err != nil {
+		errJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	aid, err := s.saveCred(cred, "豆包 ")
+	if err != nil {
+		errJSON(w, http.StatusInternalServerError, "入池失败: "+err.Error())
+		return
+	}
+	s.logBuf.add("INFO", "豆包账号已通过 Cookie 入池 [account="+cred.AccountID+"]")
+	// 顺手回读一次余额，让面板立刻有数据（失败不影响入池）。
+	if _, berr := dp.Balance(r.Context(), cred); berr != nil {
+		s.logBuf.add("WARN", "豆包账号额度回读失败（可在面板重试）: "+berr.Error())
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "account_id": cred.AccountID, "id": aid})
 }
