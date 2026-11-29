@@ -8,6 +8,7 @@ import (
 
 	"github.com/wjf1/agent-account-hub/internal/core"
 	"github.com/wjf1/agent-account-hub/internal/provider"
+	"github.com/wjf1/agent-account-hub/internal/providers/qoder"
 	"github.com/wjf1/agent-account-hub/internal/providers/workbuddy"
 	"github.com/wjf1/agent-account-hub/internal/scheduler"
 	"github.com/wjf1/agent-account-hub/internal/store"
@@ -32,9 +33,22 @@ func New(cfg Config, log *slog.Logger) (*Hub, error) {
 	reg := provider.NewRegistry()
 	wb := workbuddy.New(cfg.WorkBuddy.BaseURL, cfg.WorkBuddy.APIKey, core.RegionCN)
 	reg.Register(wb)
+	qp := qoder.New("")
+	reg.Register(qp)
 	h := &Hub{cfg: cfg, reg: reg, st: st, log: log, wb: wb}
+	qp.SetSaver(qoderSaver{h: h})
 	h.sched = scheduler.New(cfg.Scheduler, reg, st, h, log)
 	return h, nil
+}
+
+// qoderSaver 把 RT 轮换后的新凭据按账号 ID 写回 store。
+// RT 是一次性消费的：refresh 成功但写回失败等于烧掉凭据，所以这里错误必须上抛。
+type qoderSaver struct{ h *Hub }
+
+// SaveCredential 实现 qoder.CredentialSaver。
+func (s qoderSaver) SaveCredential(cred *provider.Credential) error {
+	id := store.MakeID(cred.Platform, cred.Region, cred.AccountID)
+	return s.h.st.UpdateCredential(id, cred)
 }
 
 // Store 返回存储。

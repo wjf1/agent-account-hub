@@ -1,0 +1,227 @@
+package qoder
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// errSessionDead 表示凭据已失效（TOKEN_EXPIRE / 12153 / RT 过期），需重新授权。
+var errSessionDead = errors.New("qoder: 凭据已失效，需重新授权")
+
+const (
+	secAccess   = "access_token"   // dt- / jt-
+	secRefresh  = "refresh_token"  // drt- / jrt-
+	secExpires  = "expires_at"     // RFC3339
+	secPersonal = "personal_token" // pt-（PAT 账号才有）
+	secKind     = "kind"           // oauth | pat
+	secUID      = "uid"
+)
+
+// tokenResp 是 poll / exchange / refresh 三类响应的并集形状。
+// token 字段有四种写法（token / device_token / accessToken / access_token）。
+type tokenResp struct {
+	Token         string `json:"token"`
+	DeviceToken   string `json:"device_token"`
+	AccessToken   string `json:"accessToken"`
+	AccessToken2  string `json:"access_token"`
+	RefreshToken  string `json:"refresh_token"`
+	RefreshToken2 string `json:"refreshToken"`
+	ExpiresIn     int64  `json:"expires_in"` // 毫秒
+	ExpiresAt     string `json:"expires_at"` // RFC3339
+	UserID        string `json:"user_id"`
+}
+
+// access 返回归一后的 access token。
+func (t *tokenResp) access() string {
+	for _, v := range []string{t.Token, t.DeviceToken, t.AccessToken, t.AccessToken2} {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// refresh 返回归一后的 refresh token。
+func (t *tokenResp) refresh() string {
+	if t.RefreshToken != "" {
+		return t.RefreshToken
+	}
+	return t.RefreshToken2
+}
+
+// expiry 计算到期时间：优先 expires_in（毫秒），回退 expires_at（RFC3339），
+// 都没有时按 access 30 天、PAT 24h 兜底。
+func (t *tokenResp) expiry(kind string) time.Time {
+	now := time.Now()
+	if t.ExpiresIn > 0 {
+		return now.Add(time.Duration(t.ExpiresIn) * time.Millisecond)
+	}
+	if t.ExpiresAt != "" {
+		for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05"} {
+			if ts, err := time.Parse(layout, t.ExpiresAt); err == nil {
+				return ts
+			}
+		}
+	}
+	if kind == "pat" {
+		return now.Add(24 * time.Hour)
+	}
+	return now.Add(30 * 24 * time.Hour)
+}
+
+// exchangePAT 用个人令牌（pt-）换 job token（jt-，24h）。
+func (c *client) exchangePAT(ctx context.Context, personal string) (*tokenResp, error) {
+	if !strings.HasPrefix(personal, "pt-") {
+		return nil, errors.New("qoder: personal_token 必须以 pt- 开头")
+	}
+	h := businessHeaders("")
+	h.Set("Content-Type", "application/json")
+	h.Set("User-Agent", uaCampaign) // PAT exchange 用活动平台 UA
+	var out tokenResp
+	_, raw, err := c.do(ctx, http.MethodPost, pathJobExchange, h, map[string]string{"personal_token": personal}, &out)
+	if err != nil {
+		return nil, err
+	}
+	if out.access() == "" {
+		return nil, fmt.Errorf("qoder: exchange 未返回 token: %s", snippet(raw))
+	}
+	return &out, nil
+}
+
+// pkce 是一次设备授权会话。
+type pkce struct {
+	verifier  string
+	challenge string
+	nonce     string
+}
+
+// newPKCE 生成 verifier(64 随机字符) / challenge(S256) / nonce。
+func newPKCE() (*pkce, error) {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+	b := make([]byte, 64)
+	for i := range b {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+		if err != nil {
+			return nil, err
+		}
+		b[i] = alphabet[n.Int64()]
+	}
+	verifier := string(b)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	nonce, err := randomHex(16)
+	if err != nil {
+		return nil, err
+	}
+	return &pkce{verifier: verifier, challenge: challenge, nonce: nonce}, nil
+}
+
+// randomHex 生成 n 字节的 hex 字符串。
+func randomHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hexEncode(b), nil
+}
+
+func hexEncode(b []byte) string {
+	const digits = "0123456789abcdef"
+	out := make([]byte, len(b)*2)
+	for i, v := range b {
+		out[i*2] = digits[v>>4]
+		out[i*2+1] = digits[v&0x0f]
+	}
+	return string(out)
+}
+
+// loginURL 构造浏览器授权页地址（用户打开并确认）。
+func (p *pkce) loginURL() string {
+	return websiteCN + "/device/selectAccounts" +
+		"?challenge=" + p.challenge +
+		"&challenge_method=S256" +
+		"&nonce=" + p.nonce +
+		"&client_id=" + clientIDCN +
+		"&redirect_uri=" + redirectCN
+}
+
+// pollDevice 轮询一次授权结果。404/202 = 用户尚未授权（返回 ok=false）。
+func (c *client) pollDevice(ctx context.Context, p *pkce) (*tokenResp, bool, error) {
+	h := businessHeaders("")
+	h.Set("User-Agent", uaCampaign)
+	q := pathDevicePoll + "?nonce=" + p.nonce + "&verifier=" + p.verifier + "&challenge_method=S256"
+	var out tokenResp
+	code, raw, err := c.do(ctx, http.MethodGet, q, h, nil, &out)
+	if err != nil {
+		return nil, false, err
+	}
+	if code == http.StatusNotFound || code == http.StatusAccepted {
+		return nil, false, nil
+	}
+	if code != http.StatusOK || out.access() == "" {
+		return nil, false, fmt.Errorf("qoder: poll 返回 %d: %s", code, snippet(raw))
+	}
+	return &out, true, nil
+}
+
+// waitDevice 轮询直到授权完成或超时。
+func (c *client) waitDevice(ctx context.Context, p *pkce) (*tokenResp, error) {
+	deadline := time.Now().Add(loginTTL)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(loginPollGap):
+		}
+		out, ok, err := c.pollDevice(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return out, nil
+		}
+	}
+	return nil, errors.New("qoder: 授权超时（10 分钟内未确认）")
+}
+
+// snippet 截取响应前 200 字节。
+func snippet(b []byte) string {
+	if len(b) > 200 {
+		b = b[:200]
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// refreshTokens 续期：按 RT 前缀选端点（drt- → deviceToken，jrt- → jobToken）。
+// refresh token 严格轮换：调用方必须把返回的新 RT 写回存储。
+func (c *client) refreshTokens(ctx context.Context, refreshToken string) (*tokenResp, error) {
+	path := pathDeviceRefresh
+	kind := "oauth"
+	if strings.HasPrefix(refreshToken, "jrt-") {
+		path = pathJobRefresh
+		kind = "pat"
+	}
+	_ = kind
+	h := businessHeaders("")
+	h.Set("Content-Type", "application/json")
+	var out tokenResp
+	code, raw, err := c.do(ctx, http.MethodPost, path, h, map[string]string{"refresh_token": refreshToken}, &out)
+	if err != nil {
+		return nil, err
+	}
+	if code == http.StatusUnauthorized || isSessionDead(raw) {
+		return nil, errSessionDead
+	}
+	if out.access() == "" {
+		return nil, fmt.Errorf("qoder: refresh 未返回 token（HTTP %d）: %s", code, snippet(raw))
+	}
+	return &out, nil
+}
