@@ -17,9 +17,10 @@ func (p *Provider) Run(ctx context.Context, cred *provider.Credential, task core
 		return nil, err
 	}
 	var res *core.TaskResult
+	var b *core.Balance
 	switch task {
 	case core.TaskBalance:
-		_, res, err = p.quotaSummary(ctx, view)
+		b, res, err = p.quotaSummary(ctx, view)
 	case core.TaskKeepalive:
 		res, err = p.keepalive(ctx, view)
 	case core.TaskCheckin:
@@ -32,6 +33,16 @@ func (p *Provider) Run(ctx context.Context, cred *provider.Credential, task core
 	}
 	if err != nil {
 		return nil, err
+	}
+	// 成功路径 quotaSummary 只返回 Balance：在这里补统一回执（否则 RunTask 解引用 nil panic）。
+	if res == nil && b != nil {
+		res = &core.TaskResult{
+			Kind: core.TaskBalance, Status: core.StatusSuccess,
+			Message: "额度查询完成", Amount: b.Total, At: time.Now(),
+		}
+	}
+	if res == nil {
+		return &core.TaskResult{Kind: core.TaskBalance, Status: core.StatusUnknown, Message: "空回执", At: time.Now()}, nil
 	}
 	// 保活回写的 Cookie 落回 Secret（凭据更新由 Hub 的 UpdateCredential 语义处理——
 	// 这里直接改 Secret 并标记；Hub 在 RunTask 后无需感知）。

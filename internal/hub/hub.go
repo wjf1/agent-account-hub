@@ -220,6 +220,10 @@ func (h *Hub) RunTask(ctx context.Context, acc *store.Account, kind core.TaskKin
 		_ = h.st.RecordResult(acc.ID, *fallback)
 		return fallback, err
 	}
+	if res == nil && err == nil {
+		// 防御：Provider 返回空回执（历史上 doubao balance 出过），归类 unknown 而不是 panic。
+		res = &core.TaskResult{Kind: kind, Status: core.StatusUnknown, Message: "Provider 返回空回执", At: time.Now()}
+	}
 	if err := h.st.RecordResult(acc.ID, *res); err != nil {
 		h.log.Warn("落盘任务结果失败", "account", acc.ID, "err", err)
 	}
