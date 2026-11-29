@@ -47,88 +47,37 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 - **推理与账号分离**：hub 不碰推理流量，magpie 的 wb2api provider 可保留也可移除，与 hub 无关。
 - **调度器与 Hub 解耦**：调度器通过 `Runner` 接口调 Hub，测试用桩替换。
 
-## 4. 最近一轮变更与交付成果（P1-2 Intl + P3 豆包 + 部署，2026-11-29 晚）
+## 4. 最近一轮变更与交付成果（P3 完整版，2026-11-29 深夜）
 
-### 4.0 本轮总结（提交 b5d5d96）
+### 4.0 本轮总结（提交 5d55225 + 5480de3 + 434859b）
+
+对比 13 个同类仓库后的改进路线，P2.5 四缺陷修复 + P3 全部落地：
 
 | 交付 | 要点 |
 |---|---|
-| **计划任务** | `AgentAccountHub` 注册成功（SYSTEM / 开机延迟 30s / 失败重试 3×1min / State=Ready）。重启后 hub 自动接管。 |
-| **Qoder Intl（P1-2）** | 单 Provider 双 region（凭据 Region 路由 base）。Intl 活动头带完整设备身份（`runtime-info.exe` 真指纹，env 码 Intl=3/CN=0，缓存 10 分钟，无客户端降级 os+hostname、绝不伪造）；授权 URL 无 redirect/machine_id、nonce 32-hex；quota 失败降级 `/api/v1/me/usage`。面板添加账号支持 `?region=global`。 |
-| **豆包（P3）** | Cookie 协议（`sessionid` 必需）；额度百分比制（`%` 计价 + 会员到期）；保活探针 + Set-Cookie 滑动续期回写；**签到显式开关**（`doubao.checkin_enabled` 默认关）。`cmd/adddoubao` 入池。 |
-| **真实验证状态** | Qoder CN 已真实打通；**Intl 与豆包均未打真实接口**（httptest 全覆盖），分别阻塞在需要国际版账号与用户提供 Cookie。 |
+| 快照清理接线 | PruneSnapshots 死代码 → 调度器每小时清理（保留 30 天） |
+| 文件锁 | accounts/snapshots flush 写盘窗口跨进程锁（hub 与 CLI 并发竞态根治，陈旧锁 5 分钟自动清理） |
+| 批量队列 | 全部签到/余额队列化：串行 3s 间隔、进度条、停止、面板刷新恢复；修掉 r.Context() 假完成 bug |
+| Dockerfile | 多阶段非 root 镜像 + compose + HEALTHCHECK |
+| 凭据列 + 续期 | 形态标签 + 剩余天数（≤3 天警示）+ 一键续期；**qoder CN 实测 RT 轮换 +30 天** |
+| 积分总览 | 构成堆叠条（套餐/赠送/其它）+ 60 天到期日历 |
+| 备注编辑 | 行内 PATCH label |
+| 死号复活 | workbuddy 转发 wb2api /revive；其它平台清标记 |
+| config 在线编辑 | GET/POST /api/config（敏感值打码回填）；scheduler/webhook/workbuddy 热生效；面板「设置」JSON 弹窗 |
+| 多时段签到 | checkin_times 逐时点尝试（签上即止）；单值保持原语义 |
+| 通知模板 | format=json/dingtalk/feishu/telegram |
+| 自定义平台 | config.custom_services 定义 HTTP 签到（{{credential}} 占位 / auth_style / success-fail keywords / credits_path 含数组索引）；面板贴凭据入池；6 例测试 |
+| Qoder Intl / 豆包 | Intl（runtime-info 真指纹 + quota 降级）；豆包（Cookie + 本机自动导入 DPAPI + 保活滑动续期 + 签到显式开关） |
 
-**测试**：8 包全绿（新增 doubao 6 例；qoder 补双 region 断言：nonce 形态 / CN 最小头无设备头 / Intl 降级与完整两形态）。
+**验证**：9 包测试全绿（新增 custom 6 例）；真实走查——设置热应用、批量进度条推进/停止、凭据列/续期/备注/总览、qoder Intl 设备授权入池、自动导入锁定引导。**qoder CN 真实 claim 待明日 10:00 窗口补拉自动验证**（hub 常驻）。豆包待用户 Edge 登录后一键导入。
 
-### 4.1 真实验证（2026-11-29 下午）
+**踩坑记录**：bash 内联 node -e 多次吃掉 `$()`/反引号（app.js/server.go/config.go 各坏过一次）——一律改用 Write 脚本文件 + node 执行；Hub.StartBatch 严禁接收 HTTP r.Context()。
 
-**真实链路验证**（提交 `698f1e4`）：
-- 授权：用户浏览器确认 → poll 拿到 30 天 token（`dt-`，到期 2026-12-29）→ userinfo 取 uid。
-- 额度：`/api/v2/quota/usage` 回读成功（体验版 0 Credits，构成 plan/gift 两桶）。
-- 签到：campaigns 拿到 1 条活动但无可领——`act-202610[action=VIEW_DETAILS status=CLAIMABLE kind= amount=0 start=1792548000]`，即 **10 月历史活动，体验版账号当前无每日 Credits 档期**。结果归 `pending`，调度器次日 10:00 后窗口补拉自动验证真实 claim。
-- 多平台同池：13 WorkBuddy + 1 Qoder = 14 账号同面板，平台筛选/行内签到/余额按钮真实点击走查 + 祖先链断言通过；WorkBuddy 13 账号当日已签全部正确归 `already`。
+### 4.1 更早轮次
 
-**协议修正**：
-- PKCE nonce 从 Intl 形态（32-hex）修正为 CN 带横线 uuid4；授权 URL 补 `machine_id`（读 `~/.qoder-cn/.auth/machine_id`，缺则随机）。授权能成功说明服务端宽容，但按规范来。
-
-**新增能力**：
-- `cmd/addqoder` 入池 CLI：设备流（打印 URL → 轮询 → 入池 → 额度回读）/ `-pat` / `-token/-refresh` 三种方式。
-- 签到排障增强：无可领活动时 RawCode 携带每条 campaign 的 `action/claimStatus/kind/amount/start` 摘要，一眼区分「无档期」与「被过滤」。
-- `manual` 登录方式：F12 抓的 `dt-` token 直接入池。
-
-**当前运行态**：hub 实例在 127.0.0.1:7870 运行（正式 data 目录），wb2api key 已配置同步。
-
-### 4.1 上一轮（P1-1 代码与测试，2026-11-29）
-
-| 文件 | 要点 |
-|---|---|
-| `providers/qoder/const.go` | 常量：CN base / client_id / 路径 / 最小头规格 / 会话死标记 |
-| `providers/qoder/client.go` | HTTP 客户端（base 可注入测试）、活动平台最小头、`{"data":...}` 包裹兼容、四种 token 字段名归一 |
-| `providers/qoder/auth.go` | PAT exchange（`pt-`→`jt-`）、PKCE 设备流（verifier64/S256/nonce + 授权 URL + 10min 轮询，404/202=pending）、refreshTokens（`drt-`→deviceToken / `jrt-`→jobToken） |
-| `providers/qoder/checkin.go` | campaign 分类（UTC+8 10:00 轮次、VIEW_DETAILS 降级兼容、非 CREDITS 跳过）、claim 七态映射、空列表重试 2 次、claim 间隔 ≥1s |
-| `providers/qoder/quota.go` | `/api/v2/quota/usage` 归一：userQuota+addOnQuota+可用 dedicatedPackages，永不过期占位（253402214400000）剔除 |
-| `providers/qoder/qoder.go` | Provider 装配：per-account 串行锁、`ensureFresh`（到期前 2min 续期）、`CredentialSaver` 回调（RT 一次性消费，写回失败即上抛） |
-| `providers/qoder/run.go` | Run/Balance/Refresh；401 → ensureFresh → 重放一次 |
-| `internal/hub/hub.go` | `qoderSaver` 按 MakeID 定位 store.UpdateCredential；注册 qoder provider |
-
-**测试数据**：`providers/qoder` 全绿（分类 / already / blocked / pending / quota 归一 / RT 轮换写回 / PAT 登录 / 授权 URL 形状）；全仓 6 包绿；gofmt / vet 干净。
-
-**协议级避坑（移植自三个开源实现交叉核对，详见第 5 节 P1-1 条目）**：
-1. 缺 UA 或 cosy-clienttype/version → 上游 **200 + 空活动列表**（不报错，最隐蔽）。
-2. CN 版发全套 `cosy-machine*` 派生头 → 每日活动被整条过滤；**只发最小五头**。
-3. RT 轮换一次性消费：同一调用里先 refresh 再用旧 RT 重试必失败；只读路径（reward 探测）绝不 refresh。
-4. 「今天」按 **UTC+8 10:00 换轮次**，不是自然日；`startAt < 本轮起点` 的 CLAIMED 是昨天的。
-5. 官方会把已领活动 `actionType` 降级成 `VIEW_DETAILS`，「已领」归类必须先于 actionType 过滤（判据：`CLAIMED + benefit.amount>0 + 本轮`）。
-
-### 4.1 上一轮（P0，2026-11-29）
-
-从零建立仓库并完成 P0 全部内容：
-
-| 模块 | 文件 | 要点 |
-|---|---|---|
-| 领域模型 | `core/model.go` | 七态结果语义 + 任务类型 + 窗口模型 |
-| Provider 契约 | `provider/provider.go` | 四方法接口 + 注册表 |
-| 存储 | `store/*.go` | 凭据 AES-256-GCM 密封、临时文件+rename 原子写、按状态更新失败计数/冷却/会话死 |
-| 调度器 | `scheduler/*.go` | 每日首轮 + 每账号稳定抖动 + 窗口补拉（最多 N 轮）+ 单账号串行 + 签到已发则跳过余额 |
-| WorkBuddy 适配器 | `providers/workbuddy/` | Bearer api_key 鉴权；overview / 单号签到 / 单号余额 / 全池保活；上游文案→七态映射 |
-| Hub | `hub/*.go` | Runner 实现 + 只读同步 wb2api 账号（保留本地备注与运行态）|
-| 面板 | `panel/*` | 回环免鉴权 / 非回环强制 panel_key / CSP；5 KPI + 账号表 + 环形日志 |
-| 日志 | `cmd/hub/log.go` + `panel/ring_handler.go` | slog 扇出到 stderr + 面板环形缓冲 |
-
-**测试与验证数据**：
-- `go test ./...`：**6 包全绿**（core / store / scheduler / panel / providers/workbuddy；hub 与 cmd 无测试文件）。
-- `govulncheck`：**No vulnerabilities found**（1.27.0 时报 11 个标准库漏洞，钉 1.27.4 后清零）。
-- `gofmt -l .`：干净。
-- **真实冒烟**（临时实例 :7870，对接生产 wb2api）：同步 **13 个账号**；单号余额刷新返回 **3804 积分**（与 wb2api 面板一致）；真实浏览器点击第 2 行「余额」→ **2885 积分**，KPI 总额 3,804 → 6,689，祖先链断言通过。
-
-**修复的真实缺陷**（测试驱动发现）：
-1. `Config.normalize()` 把显式 `0` 当成未设置补成默认值，导致抖动不可控 → 改为只对负数补默认。
-2. 同一 tick 内签到与余额争 `inflight` 锁，余额被静默丢弃 → 改为签到已发则跳过余额（Hub 在签到完成后顺手刷）。
-
-**关键避坑**：
-- `Write` 工具单次写入超过 ~250 行的文件，尾部会出现严重乱码（本会话发生 3 次：store.go ×2、scheduler.go ×1）。**新文件必须拆成 ≤200 行的小文件**。
-- JSON 配置里的 Windows 路径 `\U` 会被当成转义序列 → `data_dir` 用正斜杠。
-- Node 不认 `/f/...` POSIX 路径 → 用 `cygpath -w` 转换。
+- 4.1（原 P1-1 真实验证，2026-11-29 下午）：PKCE 设备授权全链路 + 多平台同池实测。
+- 4.2（原 P1-1 代码，2026-11-29 午）：qoder 包协议级实现与测试。
+- 4.3（原 P0，2026-11-29 晨）：仓库骨架 + WorkBuddy 代理 + 面板骨架。
 
 ## 5. 接力开发指引与待办
 

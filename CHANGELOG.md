@@ -18,6 +18,12 @@
 - **Webhook 通知**（见上轮）：only_alert 异常即报。
 - **部署脚本 / README 双语与截图**（见上轮）。
 
+- **Qoder 国际版适配器（P1-2）**：单 Provider 双 region；Intl 完整设备头（官方 runtime-info 真指纹，env 码按区，无客户端降级 os+hostname 不伪造）；授权 URL 无 redirect/machine_id、nonce 32-hex；quota 非 200 降级 `/api/v1/me/usage`。
+- **豆包适配器（P3）**：Cookie 协议（sessionid 必需）；额度百分比制 + 会员到期；保活探针 + Set-Cookie 滑动续期回写；签到显式开关（默认关，工作版无此玩法）；710012001→session_dead、710010702→blocked。
+- **本机 Cookie 自动导入（豆包）**：扫描豆包客户端 / Chrome / Edge / Brave（DPAPI + AES-GCM v10；v20 App-Bound 跳过；独占锁识别并引导 Edge 登录）。
+- **`cmd/addqoder` / `cmd/adddoubao` 入池工具**。
+- **真实环境验证**：PKCE 设备流全链路（CN + Intl 双区入池）、多平台同池 15 账号面板走查、qoder CN 真实续期 +30 天。
+- **签到排障增强**：无可领活动时 RawCode 携带 campaign 判定字段摘要。
 ### 修复
 - 批量任务接收 HTTP 请求 context 导致 handler 返回后批次瞬间假完成——批量生命周期改为独立 Background。
 - Intl 活动头降级形态缺 hostname；`extractPath` 支持数组索引段。
