@@ -1,0 +1,24 @@
+fix(doubao): 额度解析路径校准到真实接口结构；签到批次按平台能力过滤
+
+问题（用户截图实证）：豆包账号面板显示「积分 0 / detail 空」，而客户端实际
+显示可用额度 783（6 笔活动赠送）。
+
+根因：解析器读的是早期调研笔记里的 data.window_limit_section.window_limits
+[window_type=1]，而真实响应是 data.incentive_quota_section.window_limits
+[window_type=3]——字段路径与类型都对不上，所以永远解析到空。
+用一次性探针（从池中凭据调接口、只打印键路径与数值）抓到真实形状后校准。
+
+同时确认：该接口只给百分比（used_percent）与笔数（entitlement_count），
+不给绝对额度值——客户端的「783」来自另一个尚未逆向的接口，三个参考仓库
+里也都没有。因此不再把它当积分显示。
+
+修复：
+- doubao/quota.go 解析路径改 incentive_quota_section；Total=各档最小剩余百分比，
+  Detail 带 entitlement_count，ExpiresAt 取最早 window_limits.end_time
+- 测试桩换成探针抓到的真实形状（脱敏），钉死「百分比制 + 无绝对值」事实
+- 签到批次只纳入能力表含 checkin 的平台（豆包工作版无签到，此前会报
+  provider: not supported 的假异常）
+- 积分列对百分比制平台显示「剩余 N%」；KPI 积分总额排除百分比制账号
+
+真实账号验证：剩余 66% / 6 笔 / 最早到期 12-15 18:00，与客户端截图逐项一致；
+签到批次 total 15（16 账号减豆包），豆包不再出现在批次中。

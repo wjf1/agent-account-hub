@@ -9,35 +9,39 @@ import (
 	"github.com/wjf1/agent-account-hub/internal/core"
 )
 
-// quotaResp 是额度接口的响应（只取需要的字段，其余走 deepFind 兜底）。
+// quotaResp 是额度接口的响应（2026-11-29 实测校准：真实路径为
+// data.incentive_quota_section.*，非早期调研笔记里的 window_limit_section）。
 type quotaResp struct {
 	envelope
 	Data struct {
 		HasActiveSubscription bool `json:"has_active_subscription"`
 		CurrentSubscription   struct {
 			Status    int   `json:"status"`
-			StartTime int64 `json:"start_time"` // 毫秒
-			EndTime   int64 `json:"end_time"`   // 毫秒
+			StartTime int64 `json:"start_time"`
+			EndTime   int64 `json:"end_time"`
 			Display   struct {
 				ShortName   string `json:"short_name"`
 				ProductName string `json:"product_name"`
 			} `json:"display"`
 		} `json:"current_subscription"`
-		MembershipDisplayName string `json:"membership_display_name"`
-		WindowLimitSection    struct {
-			Groups []struct {
+		IncentiveQuota struct {
+			EntitlementCount int  `json:"entitlement_count"`
+			UsageExhausted   bool `json:"usage_exhausted"`
+			Groups           []struct {
 				FeatureGroupName string `json:"feature_group_name"`
 				WindowLimits     []struct {
-					WindowType     int     `json:"window_type"` // 1=当前时段 2=近7天
-					UsedPercent    float64 `json:"used_percent"`
-					UsageExhausted bool    `json:"usage_exhausted"`
+					WindowType  int     `json:"window_type"`
+					UsedPercent float64 `json:"used_percent"`
+					EndTime     int64   `json:"end_time"`
 				} `json:"window_limits"`
 			} `json:"window_limit_groups"`
-		} `json:"window_limit_section"`
+		} `json:"incentive_quota_section"`
 	} `json:"data"`
 }
 
-// quotaSummary 输出人类可读的额度摘要（豆包是百分比制，没有绝对积分）。
+// quotaSummary 输出额度摘要。豆包该接口只给百分比与笔数，**不给绝对额度值**
+// （客户端「可用额度 783」来自另一个尚未逆向的接口）——所以 Total 用剩余百分比表达，
+// Detail 带笔数与已用比例，面板按 `%` 计价显示而不是混进积分。
 func (p *Provider) quotaSummary(ctx context.Context, cred *credentialView) (*core.Balance, *core.TaskResult, error) {
 	hc := &httpClient{base: p.base, hc: sharedClient}
 	var out quotaResp
@@ -49,36 +53,40 @@ func (p *Provider) quotaSummary(ctx context.Context, cred *credentialView) (*cor
 		res := classify(core.TaskBalance, code, biz, out.Msg)
 		return nil, res, nil
 	}
-	// 归一：豆包额度是窗口百分比，Total 用「剩余百分比均值」表达（0-100）。
-	var remainAvg, n float64
 	plan := out.Data.CurrentSubscription.Display.ShortName
 	if plan == "" {
 		plan = out.Data.CurrentSubscription.Display.ProductName
 	}
-	if plan == "" {
-		plan = out.Data.MembershipDisplayName
-	}
-	for _, g := range out.Data.WindowLimitSection.Groups {
+	// 剩余百分比：对所有 window_limits 取最小剩余（最紧的那档才是用户真实可用空间）。
+	remainMin := 100.0
+	hasLimit := false
+	var earliest time.Time
+	for _, g := range out.Data.IncentiveQuota.Groups {
 		for _, wl := range g.WindowLimits {
-			if wl.WindowType == 1 { // 当前时段
-				remainAvg += 100 - wl.UsedPercent
-				n++
+			hasLimit = true
+			if r := 100 - wl.UsedPercent; r < remainMin {
+				remainMin = r
+			}
+			if wl.EndTime > 0 {
+				ts := time.UnixMilli(wl.EndTime)
+				if earliest.IsZero() || ts.Before(earliest) {
+					earliest = ts
+				}
 			}
 		}
 	}
-	total := 0.0
-	if n > 0 {
-		total = remainAvg / n
-	}
 	detail := map[string]float64{}
-	if n > 0 {
-		detail["remaining_percent"] = total
+	if !hasLimit {
+		remainMin = 0
+	} else {
+		detail["entitlement_count"] = float64(out.Data.IncentiveQuota.EntitlementCount)
 	}
-	b := &core.Balance{Total: total, Currency: "%", Detail: detail}
-	if out.Data.CurrentSubscription.EndTime > 0 {
-		b.ExpiresAt = time.UnixMilli(out.Data.CurrentSubscription.EndTime)
-	}
-	return b, nil, nil
+	return &core.Balance{
+		Total:     remainMin,
+		Currency:  "%",
+		ExpiresAt: earliest,
+		Detail:    detail,
+	}, nil, nil
 }
 
 // keepalive 触发滑动续期：GET /info/v2/ 不跟随重定向；响应 Set-Cookie 里的

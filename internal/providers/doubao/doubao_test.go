@@ -20,12 +20,18 @@ func newFake(t *testing.T, checkin bool) (*Provider, *httptest.Server) {
 			_, _ = w.Write([]byte(`{"code":710012001,"msg":"login invalid"}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"code":0,"data":{
-			"current_subscription":{"status":1,"end_time":1799000000000,"display":{"short_name":"Pro"}},
-			"window_limit_section":{"window_limit_groups":[
-				{"feature_group_name":"对话","window_limits":[{"window_type":1,"used_percent":30}]},
-				{"feature_group_name":"图像","window_limits":[{"window_type":1,"used_percent":10}]}
-			]}}}`))
+		// 形状来自 2026-11-29 真实响应探针（脱敏）：额度在 data.incentive_quota_section，
+		// window_type=3，只有百分比与笔数，没有绝对额度值。
+		_, _ = w.Write([]byte(`{"code":0,"msg":"","data":{
+			"member_info":{"hasActiveSubscription":false,"usr_type":0},
+			"current_subscription":{"status":0,"end_time":0,"display":{"short_name":"体验版"}},
+			"enterprise_window_limit_section":{"entitlement_count":0,"window_limit_groups":[]},
+			"incentive_quota_section":{"entitlement_count":6,"usage_exhausted":false,"window_limit_groups":[
+				{"feature_group":"x","feature_group_name":"活动赠送额度","window_limits":[
+					{"window_type":3,"used_percent":34,"end_time":1797328827159,"item_type":0}
+				]}
+			]}
+		}}`))
 	})
 	var checked bool
 	mux.HandleFunc("POST /alice/ug/campaign/v3/detail/", func(w http.ResponseWriter, r *http.Request) {
@@ -78,11 +84,18 @@ func TestBalancePercentAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
-	if b.Total != 80 { // (100-30 + 100-10) / 2
-		t.Errorf("剩余百分比应为 80，得 %v", b.Total)
+	if b.Currency != "%" {
+		t.Errorf("豆包应为百分比制，得 %q", b.Currency)
+	}
+	if b.Total != 66 { // 100 - 34（真实 used_percent）
+		t.Errorf("剩余百分比应为 66，得 %v", b.Total)
+	}
+	// 该接口不给绝对额度值，只给笔数——钉死这一事实，防止再被当成积分。
+	if b.Detail["entitlement_count"] != 6 {
+		t.Errorf("额度笔数应为 6，得 %v", b.Detail["entitlement_count"])
 	}
 	if b.ExpiresAt.IsZero() {
-		t.Error("应解析到会员到期时间")
+		t.Error("应解析到最早到期的 window_limits.end_time")
 	}
 }
 

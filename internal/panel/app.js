@@ -99,16 +99,18 @@
     }
     var html = '';
     list.forEach(function (a) {
-      var pct = 0;
+      // 百分比制平台（豆包）：积分列显示「剩余 N%」而不是误导性的「0」。
+      var isPercent = a.last_balance && a.last_balance.currency === '%';
+      var pct = isPercent ? Math.max(0, Math.min(100, Math.round(a.credits))) : 0;
       var denom = a.last_balance && a.last_balance.detail && a.last_balance.detail.total > 0
         ? a.last_balance.detail.total : a.credits;
-      if (denom > 0) pct = Math.min(100, Math.round(a.credits / denom * 100));
+      if (!isPercent && denom > 0) pct = Math.min(100, Math.round(a.credits / denom * 100));
       html += '<tr data-id="' + esc(a.id) + '">' +
         '<td>' + platformTag(a.platform) + '</td>' +
         '<td title="' + esc(a.account_id) + '">' + esc(a.label || a.account_id) + '</td>' +
         '<td>' + (a.group ? '<span class="gtag">' + esc(a.group) + '</span>' : '<span class="res-mute">–</span>') + '</td>' +
         '<td>' + statusHtml(a) + '</td>' +
-        '<td class="num">' + fmtNum(a.credits) + '<div class="bar"><b style="width:' + pct + '%"></b></div></td>' +
+        '<td class="num">' + (isPercent ? '剩余 ' + fmtNum(a.credits) + '%' : fmtNum(a.credits)) + '<div class="bar"><b style="width:' + pct + '%"></b></div></td>' +
         '<td>' + checkinHtml(a) + '</td>' +
         '<td class="mute">' + fmtTime(a.balance_at) + '</td>' +
         '<td class="mute">' + credHtml(a) + '</td>' +

@@ -6,6 +6,7 @@ import (
 
 	"github.com/wjf1/agent-account-hub/internal/core"
 	"github.com/wjf1/agent-account-hub/internal/hub"
+	"github.com/wjf1/agent-account-hub/internal/store"
 )
 
 // batchStart POST /api/batch/start {"kind":"checkin"|"balance"}：对全部启用的
@@ -28,7 +29,7 @@ func (s *Server) batchStart(w http.ResponseWriter, r *http.Request) {
 	}
 	var ids []string
 	for _, a := range s.h.Store().List() {
-		if a.Enabled && !a.SessionDead {
+		if a.Enabled && !a.SessionDead && s.supportsKind(a, core.TaskKind(body.Kind)) {
 			ids = append(ids, a.ID)
 		}
 	}
@@ -89,4 +90,18 @@ func itoa(n int) string {
 		buf[i] = '-'
 	}
 	return string(buf[i:])
+}
+
+// supportsKind 判断账号所属平台是否声明支持该任务（豆包工作版无签到，不应进签到批次）。
+func (s *Server) supportsKind(a *store.Account, kind core.TaskKind) bool {
+	p, ok := s.h.Registry().Get(a.Platform)
+	if !ok {
+		return false
+	}
+	for _, t := range p.Capabilities().Tasks {
+		if t == kind {
+			return true
+		}
+	}
+	return false
 }

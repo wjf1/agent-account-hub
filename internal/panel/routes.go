@@ -77,7 +77,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		case "cooldown":
 			cooldown++
 		}
-		if a.LastBalance != nil {
+		if a.LastBalance != nil && a.LastBalance.Currency != "%" {
 			credits += a.LastBalance.Total
 		}
 		if res, ok := a.LastResult[core.TaskCheckin]; ok && res.Status.IsTerminalOK() && sameDay(res.At) {
