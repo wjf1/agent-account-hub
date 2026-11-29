@@ -227,11 +227,29 @@
   }
   function renderDoubaoForm() {
     $('addBody').innerHTML =
-      '<div class="add-hint">浏览器登录 doubao.com → F12 → Network → 任意请求 → 复制整串 Cookie（必须含 <code>sessionid</code> 或 <code>sessionid_ss</code>）。Cookie 等同登录态，仅加密存本机。</div>' +
+      '<div class="add-hint">推荐：点「从本机自动导入」，会扫描本机豆包客户端 / Chrome / Edge / Brave 的 Cookie 库（需在其中任一端登录过豆包）。也可以手动粘贴。</div>' +
+      '<button id="addImportBtn">🔍 从本机自动导入</button>' +
+      '<div id="addImportState" class="state"></div>' +
+      '<div class="add-hint" style="margin-top:12px">手动粘贴（F12 → Network → 任意请求 → 复制整串 Cookie，必须含 <code>sessionid</code>）：</div>' +
       '<textarea id="addCookie" placeholder="sessionid=...; sessionid_ss=...; ..."></textarea>' +
       '<button id="addCookieSubmit">校验并入池</button>' +
       '<div id="addCookieState" class="state"></div>';
     document.getElementById('addCookieSubmit').addEventListener('click', addDoubao);
+    document.getElementById('addImportBtn').addEventListener('click', importDoubaoLocal);
+  }
+  function importDoubaoLocal() {
+    var state = document.getElementById('addImportState');
+    state.innerHTML = '<span class="spin"></span>扫描本机 Cookie 库…';
+    api('POST', '/api/doubao/import-local').then(function (r) {
+      var j = r.json;
+      if (j.ok && j.imported > 0) {
+        toast('已导入 ' + j.imported + ' 个豆包账号');
+        addClose();
+        loadAll();
+        return;
+      }
+      state.textContent = (j.message || j.error || '未发现登录态');
+    }).catch(function (e) { state.textContent = e.message; });
   }
   function addDoubao() {
     var cookie = document.getElementById('addCookie').value.trim();

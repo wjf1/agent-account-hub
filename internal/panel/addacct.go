@@ -133,6 +133,43 @@ func (s *Server) saveCred(cred *provider.Credential, labelPrefix string) (string
 	return acc.ID, nil
 }
 
+// doubaoImportLocal POST /api/doubao/import-local：从本机豆包客户端 /
+// Chrome / Edge / Brave 的 Cookie 库自动发现并导入全部豆包登录态。
+func (s *Server) doubaoImportLocal(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.h.Registry().Get(core.PlatformDoubao)
+	if !ok {
+		errJSON(w, http.StatusNotImplemented, "豆包 provider 未启用（config.doubao.enabled）")
+		return
+	}
+	dp, dok := p.(*doubao.Provider)
+	if !dok {
+		errJSON(w, http.StatusInternalServerError, "provider 类型断言失败")
+		return
+	}
+	cookies, err := doubao.ImportLocal()
+	if err != nil {
+		errJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if len(cookies) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "imported": 0,
+			"message": "本机候选 Cookie 库（豆包客户端 / Chrome / Edge / Brave）中没有发现豆包登录态；请先在其中任一端登录豆包，或改用手动粘贴。"})
+		return
+	}
+	imported := 0
+	for _, ck := range cookies {
+		cred, lerr := dp.Login(r.Context(), "cookie", map[string]string{"cookie": ck}, nil)
+		if lerr != nil {
+			continue
+		}
+		if _, serr := s.saveCred(cred, "豆包 "); serr == nil {
+			imported++
+			s.logBuf.add("INFO", "豆包账号已从本机 Cookie 库导入 [account="+cred.AccountID+"]")
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "imported": imported, "found": len(cookies)})
+}
+
 // doubaoLogin POST /api/doubao/login {"cookie": "..."}：校验 Cookie 并入池。
 // Cookie 不落日志、不进错误信息。
 func (s *Server) doubaoLogin(w http.ResponseWriter, r *http.Request) {

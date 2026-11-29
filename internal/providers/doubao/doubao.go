@@ -113,6 +113,10 @@ func (p *Provider) Refresh(ctx context.Context, cred *provider.Credential) (*pro
 	return cred, nil
 }
 
+// ImportLocal 导出本机 Cookie 自动发现（面板 /api/doubao/import-local 用）。
+// 仅 Windows 有效；返回发现的 Cookie 串列表（可能多个账号）。
+func ImportLocal() ([]string, error) { return importLocal() }
+
 // maskSession 会话 ID 打码（只留首尾 4 位）。
 func maskSession(s string) string {
 	if len(s) <= 8 {
