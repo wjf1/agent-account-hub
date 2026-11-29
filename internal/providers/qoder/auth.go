@@ -9,12 +9,17 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 // errSessionDead 表示凭据已失效（TOKEN_EXPIRE / 12153 / RT 过期），需重新授权。
 var errSessionDead = errors.New("qoder: 凭据已失效，需重新授权")
+
+// ErrSessionDead 供包外判断凭据失效错误（errors.Is 用）。
+func ErrSessionDead() error { return errSessionDead }
 
 const (
 	secAccess   = "access_token"   // dt- / jt-
@@ -103,7 +108,7 @@ type pkce struct {
 	nonce     string
 }
 
-// newPKCE 生成 verifier(64 随机字符) / challenge(S256) / nonce。
+// newPKCE 生成 verifier(64 随机字符) / challenge(S256) / nonce(CN 风格带横线 uuid4)。
 func newPKCE() (*pkce, error) {
 	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 	b := make([]byte, 64)
@@ -117,11 +122,37 @@ func newPKCE() (*pkce, error) {
 	verifier := string(b)
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-	nonce, err := randomHex(16)
+	nonce, err := uuid4()
 	if err != nil {
 		return nil, err
 	}
 	return &pkce{verifier: verifier, challenge: challenge, nonce: nonce}, nil
+}
+
+// uuid4 生成带横线的 RFC 4122 v4 UUID（CN 版 nonce 形态；Intl 版才是 32-hex）。
+func uuid4() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // variant 10
+	h := hexEncode(b[:])
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32], nil
+}
+
+// localMachineID 读取本机 Qoder CLI 的 machine_id（~/.qoder-cn/.auth/machine_id）；
+// 不存在则生成一个随机 uuid4（不落盘——落盘是官方客户端的职责）。
+func localMachineID() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return uuid4()
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".qoder-cn", ".auth", "machine_id"))
+	if err == nil && len(b) >= 8 {
+		return strings.TrimSpace(string(b)), nil
+	}
+	return uuid4()
 }
 
 // randomHex 生成 n 字节的 hex 字符串。
@@ -144,12 +175,18 @@ func hexEncode(b []byte) string {
 }
 
 // loginURL 构造浏览器授权页地址（用户打开并确认）。
+// CN 版带 machine_id 与 redirect_uri；Intl 版两者都不发。
 func (p *pkce) loginURL() string {
+	mid, err := localMachineID()
+	if err != nil || mid == "" {
+		mid, _ = uuid4()
+	}
 	return websiteCN + "/device/selectAccounts" +
 		"?challenge=" + p.challenge +
 		"&challenge_method=S256" +
 		"&nonce=" + p.nonce +
 		"&client_id=" + clientIDCN +
+		"&machine_id=" + mid +
 		"&redirect_uri=" + redirectCN
 }
 

@@ -5,6 +5,19 @@
 ## [Unreleased]
 
 ### 新增
+- **`cmd/addqoder` 入池工具**：`-config` 设备授权流（打印授权 URL → 浏览器确认 → 自动轮询入池 → 额度回读验证）、`-pat`、`-token/-refresh`（手动贴 token）三种方式。
+- **Qoder `manual` 登录方式**：浏览器 F12 抓的 `dt-` token 直接入池（可选 `-refresh`，过期默认 30 天）。
+- **真实环境验证（2026-11-29）**：PKCE 设备授权流全链路打通——授权确认 → poll 拿 30 天 token → userinfo 取 uid → quota/usage 额度回读 → campaigns 签到查询；多平台同池实测 14 账号（13 WorkBuddy + 1 Qoder）面板展示与行内操作正常（真实点击走查 + 祖先链断言）。
+- **签到排障增强**：无可领活动时把每条 campaign 的 `actionType/claimStatus/benefit.kind/amount/startAt` 摘要写进 `RawCode`，可直接区分「无档期」与「被过滤」。
+
+### 修复
+- PKCE nonce 用了国际版形态（32-hex），CN 版应为带横线的 uuid4——已修正。
+- 授权 URL 补上 `machine_id`（优先读本机 `~/.qoder-cn/.auth/machine_id`，缺则随机生成）。
+
+### 已知限制
+- 体验版 Qoder 账号实测当前无每日 Credits 活动下发（列表仅一条 10 月历史活动，`actionType=VIEW_DETAILS` 且无 benefit）；真实 `claim` 待有活动档期时由窗口补拉自动验证。
+
+### 新增
 - **Qoder 中国版适配器（P1-1）**：
   - 登录：PAT 换 jobToken（`pt-` → `jt-`，24h）与 PKCE 设备授权流（浏览器授权 URL + 10 分钟轮询）两种方式。
   - 签到：`/sash/api/v1/me/campaigns` 活动分类与领取；「今天」按东八区 10:00 换轮次判定（昨天的 CLAIMED 不算今日已签）；兼容官方把已领活动 `actionType` 降级成 `VIEW_DETAILS` 的表现；非 `CREDITS` 类活动（券/兑换码）跳过。

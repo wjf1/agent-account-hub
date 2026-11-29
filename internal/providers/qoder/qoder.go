@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -94,6 +96,40 @@ func (p *Provider) Login(ctx context.Context, kind string, input map[string]stri
 			return nil, err
 		}
 		tr = t
+	case "manual":
+		// 浏览器 F12 抓的 token 直接入池（不过期默认按 30 天计）。
+		at := strings.TrimPrefix(strings.TrimPrefix(input["access_token"], "Bearer "), "bearer ")
+		if at == "" {
+			return nil, errors.New("qoder: 缺少 access_token")
+		}
+		if !strings.HasPrefix(at, "dt-") && !strings.HasPrefix(at, "jt-") {
+			return nil, errors.New("qoder: access_token 应以 dt- / jt- 开头（F12 抓 authorization 头）")
+		}
+		expiry := time.Now().Add(30 * 24 * time.Hour)
+		if h := input["expires_hours"]; h != "" {
+			if n, perr := strconv.Atoi(h); perr == nil && n > 0 {
+				expiry = time.Now().Add(time.Duration(n) * time.Hour)
+			}
+		}
+		secret := map[string]string{
+			secAccess:  at,
+			secExpires: expiry.Format(time.RFC3339),
+			secKind:    "manual",
+		}
+		if rt := strings.TrimPrefix(input["refresh_token"], "Bearer "); strings.HasPrefix(rt, "drt-") {
+			secret[secRefresh] = rt
+		}
+		cred := &provider.Credential{
+			Platform:  core.PlatformQoder,
+			Region:    core.RegionCN,
+			Secret:    secret,
+			ExpiresAt: expiry,
+		}
+		if uid := p.fetchUID(ctx, at); uid != "" {
+			cred.AccountID = uid
+			cred.Secret[secUID] = uid
+		}
+		return cred, nil
 	default:
 		return nil, fmt.Errorf("%w: qoder 不支持登录方式 %q", provider.ErrNotSupported, kind)
 	}

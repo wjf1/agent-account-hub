@@ -91,7 +91,7 @@ type claimResp struct {
 // doCheckin 执行一次签到流程：拉列表 → 分类 → 领取。
 // tokenProvider 用于 401 后续期重放（由 Provider 层注入 refresh 逻辑）。
 func (c *client) doCheckin(ctx context.Context, token string, now time.Time) (*core.TaskResult, error) {
-	list, raw, err := c.fetchCampaigns(ctx, token)
+	list, _, raw, err := c.fetchCampaigns(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -104,8 +104,11 @@ func (c *client) doCheckin(ctx context.Context, token string, now time.Time) (*c
 			fmt.Sprintf("今日已领取 %.0f Credits", claimedToday.Benefit.Amount), claimedToday.CampaignKey), nil
 	}
 	if len(claimable) == 0 {
-		// 未到 10:00 开窗或当天无活动。
-		return mkResult(core.StatusPending, "暂无可领取的每日活动（可能未开窗）", ""), nil
+		// 未到 10:00 开窗、当天无档期，或活动因 actionType/claimStatus/benefit 被过滤。
+		// 每条活动的关键字段进 RawCode，排障时能直接看到为什么没进可领列表。
+		return mkResult(core.StatusPending,
+			fmt.Sprintf("暂无可领取的每日活动（列表 %d 条）", len(list)),
+			campaignsDigest(list)), nil
 	}
 	// 通常只有一条每日 Credits 活动；有多条则全领，取第一条的结果做汇总。
 	var last *core.TaskResult
@@ -121,7 +124,9 @@ func (c *client) doCheckin(ctx context.Context, token string, now time.Time) (*c
 }
 
 // fetchCampaigns 拉取活动列表；空列表重试 2 次（上游偶发返回空）。
-func (c *client) fetchCampaigns(ctx context.Context, token string) ([]campaign, []byte, error) {
+// 同时返回原始响应（meta 用于区分「无活动」与「被 showCampaign 开关过滤」）
+// 与原始字节（供会话死判定）。
+func (c *client) fetchCampaigns(ctx context.Context, token string) ([]campaign, *campaignsResp, []byte, error) {
 	h := campaignHeaders(token)
 	var out campaignsResp
 	var raw []byte
@@ -130,19 +135,44 @@ func (c *client) fetchCampaigns(ctx context.Context, token string) ([]campaign, 
 	for attempt := 0; attempt < 3; attempt++ {
 		code, raw, err = c.do(ctx, http.MethodGet, pathCampaigns, h, nil, &out)
 		if err != nil {
-			return nil, raw, err
+			return nil, &out, raw, err
 		}
 		if code == http.StatusUnauthorized {
-			return nil, raw, errUnauthorized
+			return nil, &out, raw, errUnauthorized
 		}
 		if code == http.StatusOK && len(out.Campaigns) > 0 {
-			return out.Campaigns, raw, nil
+			return out.Campaigns, &out, raw, nil
 		}
 		if attempt < 2 {
 			time.Sleep(time.Duration(attempt+1) * 800 * time.Millisecond)
 		}
 	}
-	return out.Campaigns, raw, nil
+	return out.Campaigns, &out, raw, nil
+}
+
+// campaignsDigest 把活动列表的关键判定字段拼成摘要（排障用）。
+func campaignsDigest(list []campaign) string {
+	if len(list) == 0 {
+		return "empty"
+	}
+	parts := make([]string, 0, len(list))
+	for _, c := range list {
+		parts = append(parts, fmt.Sprintf("%s[action=%s status=%s kind=%s amount=%.0f start=%d]",
+			short(c.CampaignKey), c.ActionType, c.ClaimStatus, c.Benefit.Kind, c.Benefit.Amount, epochNorm(c.StartAt)))
+	}
+	out := strings.Join(parts, " ")
+	if len(out) > 180 {
+		out = out[:180]
+	}
+	return out
+}
+
+// short 截断活动 key。
+func short(s string) string {
+	if len(s) > 10 {
+		return s[:10]
+	}
+	return s
 }
 
 // claimOne 领取单个活动并映射结果。
