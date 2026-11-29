@@ -4,7 +4,7 @@
 
 > 统一管理 WorkBuddy / Qoder / 豆包等 AI 编程工具的账号池：积分签到、余额巡检、凭据保活、任务调度。**只管账号与积分，不做推理**——推理仍走各平台自己的网关。
 
-![版本](https://img.shields.io/badge/version-0.1.0-blue) ![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8) ![License](https://img.shields.io/badge/License-MIT-green)
+![版本](https://img.shields.io/badge/version-0.2.0-blue) ![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8) ![License](https://img.shields.io/badge/License-MIT-green)
 
 多平台账号池网关 · 统一签到 / 积分 / 保活 · 单二进制 · Web 面板
 

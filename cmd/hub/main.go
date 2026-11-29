@@ -19,7 +19,7 @@ import (
 )
 
 // version 是当前版本号（与 CHANGELOG / tag 对齐）。
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	cfgPath := flag.String("config", "config.json", "配置文件路径")

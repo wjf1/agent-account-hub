@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
 ### 新增
 - **config 在线编辑**：面板「设置」弹窗 JSON 编辑 + `GET/POST /api/config`；敏感值（api_key / panel_key / webhook.secret）打码显示、保存时原值保留；`scheduler.*` / `webhook.*` / `workbuddy.*` 热生效（调度器 Reload 保留运行态、通知器热换配置、wb2api 地址/key 热更新），`listen / panel_key / data_dir / doubao.*` 返回需重启清单。
 - **多时段签到**：`scheduler.checkin_times` 数组——按时点顺序逐个尝试（各自稳定抖动），签上即止；单值 `checkin_at` 行为不变（首轮 + 窗口补拉）。
@@ -96,5 +98,6 @@
 - 工具链由 `go.mod` 的 `toolchain` 钉在 **go1.27.4**：govulncheck 在 1.27.0 下报 11 个标准库漏洞（GO-2026-6605/6607/6608/6610/6611/6612/6613/6617、GO-2026-6809、GO-2026-6859 等），钉版本后 `No vulnerabilities found`。
 - 前端 `id` 全局唯一性、`app.js` 引用的 `id` 存在性、无内联事件处理器三项作为测试门禁（`frontend_test.go`）。
 
-[Unreleased]: https://github.com/wjf1/agent-account-hub/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wjf1/agent-account-hub/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wjf1/agent-account-hub/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wjf1/agent-account-hub/releases/tag/v0.1.0
