@@ -101,6 +101,7 @@
         '<td>' +
           '<button class="xs" data-act="checkin" data-id="' + esc(a.id) + '">签到</button> ' +
           '<button class="xs" data-act="balance" data-id="' + esc(a.id) + '">余额</button> ' +
+          '<button class="xs" data-act="trend" data-id="' + esc(a.id) + '">趋势</button> ' +
           (a.enabled
             ? '<button class="xs" data-act="disable" data-id="' + esc(a.id) + '">停用</button>'
             : '<button class="xs" data-act="enable" data-id="' + esc(a.id) + '">启用</button>') +
@@ -153,6 +154,7 @@
     else if (act === 'balance') p = api('POST', '/api/accounts/' + encodeURIComponent(id) + '/run/balance');
     else if (act === 'enable') p = api('POST', '/api/accounts/' + encodeURIComponent(id) + '/enable');
     else if (act === 'disable') p = api('POST', '/api/accounts/' + encodeURIComponent(id) + '/disable');
+    else if (act === 'trend') return showTrend(id);
     else return;
     p.then(function (r) {
       var j = r.json;
@@ -199,6 +201,97 @@
     localStorage.setItem(KEY, $('keyInput').value.trim());
     $('keyBar').classList.remove('show');
     loadAll();
+  });
+
+  // ---- 添加 Qoder 账号（设备授权两段式） ----
+  var addPollTm = null;
+  function addStart() {
+    $('addVeil').classList.add('show');
+    $('addBody').textContent = '正在发起授权…';
+    api('POST', '/api/qoder/device/start').then(function (r) {
+      var j = r.json;
+      if (!j.ok) { $('addBody').textContent = j.error || '发起失败'; return; }
+      $('addBody').innerHTML =
+        '1. 打开授权页（用已登录 Qoder 的浏览器）并确认：<a class="link" target="_blank" rel="noopener" href="' + esc(j.url) + '">' + esc(j.url) + '</a>' +
+        '2. 确认后本页自动完成入池：<span class="spin"></span>等待授权确认…';
+      pollAdd(j.session);
+    }).catch(function (e) {
+      $('addBody').textContent = e.message;
+    });
+  }
+  function pollAdd(session) {
+    addPollTm = setTimeout(function () {
+      api('GET', '/api/qoder/device/poll?session=' + encodeURIComponent(session)).then(function (r) {
+        var j = r.json;
+        if (j.done) {
+          toast('Qoder 账号已入池: ' + (j.account_id || ''));
+          addClose();
+          loadAll();
+          return;
+        }
+        if (j.ok === false) {
+          $('addBody').textContent = j.error || '授权失败，请关闭后重试';
+          return;
+        }
+        pollAdd(session);
+      }).catch(function () { pollAdd(session); });
+    }, 3000);
+  }
+  function addClose() {
+    if (addPollTm) { clearTimeout(addPollTm); addPollTm = null; }
+    $('addVeil').classList.remove('show');
+  }
+  $('btnAdd').addEventListener('click', addStart);
+  $('addClose').addEventListener('click', addClose);
+
+  // ---- 积分趋势 ----
+  function showTrend(id) {
+    $('trendVeil').classList.add('show');
+    $('trendBox').innerHTML = '<div class="state">加载中…</div>';
+    $('trendTip').textContent = '';
+    api('GET', '/api/accounts/' + encodeURIComponent(id) + '/snapshots').then(function (r) {
+      renderTrend(r.json.points || []);
+    }).catch(function (e) {
+      $('trendBox').textContent = e.message;
+    });
+  }
+  function renderTrend(pts) {
+    var W = 500, H = 200, padL = 46, padR = 14, padT = 12, padB = 26;
+    if (!pts.length) {
+      $('trendBox').innerHTML = '<div class="state">暂无快照数据——余额刷新（每小时）会自动积累，晚些再看。</div>';
+      return;
+    }
+    var xs = pts.map(function (p) { return new Date(p.at).getTime(); });
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
+    var y1 = Math.max.apply(null, pts.map(function (p) { return p.total; })) * 1.1 || 1;
+    if (x1 === x0) { x1 = x0 + 1; }
+    function px(t) { return padL + (t - x0) / (x1 - x0) * (W - padL - padR); }
+    function py(v) { return padT + (1 - v / y1) * (H - padT - padB); }
+    var path = pts.map(function (p, i) {
+      return (i ? 'L' : 'M') + px(xs[i]).toFixed(1) + ',' + py(p.total).toFixed(1);
+    }).join(' ');
+    var dots = pts.map(function (p, i) {
+      return '<circle cx="' + px(xs[i]).toFixed(1) + '" cy="' + py(p.total).toFixed(1) + '" r="2.5" fill="var(--brand)"><title>' +
+        esc(fmtTime(p.at)) + ' · ' + p.total + '</title></circle>';
+    }).join('');
+    var yTicks = '';
+    for (var i = 0; i <= 2; i++) {
+      var v = y1 * i / 2;
+      yTicks += '<text x="' + (padL - 6) + '" y="' + (py(v) + 4).toFixed(1) + '" text-anchor="end" font-size="10" fill="var(--ink-3)">' +
+        fmtNum(v) + '</text><line x1="' + padL + '" y1="' + py(v).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + py(v).toFixed(1) +
+        '" stroke="var(--line)" stroke-width="1"/>';
+    }
+    var xFirst = '<text x="' + padL + '" y="' + (H - 8) + '" font-size="10" fill="var(--ink-3)">' + esc(fmtTime(pts[0].at)) + '</text>';
+    var xLast = '<text x="' + (W - padR) + '" y="' + (H - 8) + '" text-anchor="end" font-size="10" fill="var(--ink-3)">' + esc(fmtTime(pts[pts.length - 1].at)) + '</text>';
+    $('trendBox').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="积分趋势折线图">' +
+      yTicks + '<path d="' + path + '" fill="none" stroke="var(--brand)" stroke-width="1.5"/>' + dots + xFirst + xLast + '</svg>';
+    $('trendTip').textContent = pts.length + ' 个快照 · 最新 ' + pts[pts.length - 1].total + ' 分';
+  }
+  $('trendClose').addEventListener('click', function () { $('trendVeil').classList.remove('show'); });
+
+  // Esc 关闭弹窗。
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') { addClose(); $('trendVeil').classList.remove('show'); }
   });
 
   if (key()) $('keyInput').value = key();

@@ -49,6 +49,17 @@ td.num{text-align:right}
 .empty{padding:20px;text-align:center;color:var(--ink-3)}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.show{opacity:1}
+.veil{position:fixed;inset:0;background:rgba(15,18,22,.45);display:none;align-items:center;justify-content:center;z-index:50}
+.veil.show{display:flex}
+.veil .box{background:var(--card);border:1px solid var(--line);border-radius:10px;min-width:380px;max-width:560px;max-height:80vh;overflow:auto;padding:16px 18px}
+.veil h3{margin:0 0 10px;font-size:15px}
+.veil .close{float:right;margin:-4px -6px 0 0;border:none;background:none;font-size:16px;color:var(--ink-3);padding:2px 6px}
+.veil .link{word-break:break-all;font:12px/1.6 var(--mono);color:var(--brand);display:block;margin:8px 0;padding:8px 10px;background:#f4f7fb;border:1px solid var(--line);border-radius:6px}
+.veil .state{color:var(--ink-2);font-size:13px;margin-top:8px}
+.veil .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+#trendBox svg{display:block;width:100%;height:220px}
+.trend-tip{font:12px var(--mono);color:var(--ink-2);margin-top:6px}
 #keyBar{display:none;gap:8px;align-items:center}
 #keyBar.show{display:flex}
 .mute{color:var(--ink-3);font-size:12px}
@@ -61,6 +72,7 @@ td.num{text-align:right}
   <div class="right">
     <span id="schedTag" class="tag">调度器</span>
     <div id="keyBar"><input id="keyInput" type="text" placeholder="面板 API Key" style="width:220px"><button id="keySave" class="xs">保存</button></div>
+    <button id="btnAdd" class="xs">添加账号</button>
     <button id="btnSync" class="xs">同步 wb2api</button>
     <button id="btnRefresh" class="xs">刷新</button>
   </div>
@@ -96,6 +108,21 @@ td.num{text-align:right}
     <div id="logBox"><div class="empty">暂无日志</div></div>
   </section>
 </main>
+<div id="addVeil" class="veil" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+  <div class="box">
+    <button class="close" id="addClose" aria-label="关闭">✕</button>
+    <h3 id="addTitle">添加 Qoder 账号</h3>
+    <div id="addBody" class="state">正在发起授权…</div>
+  </div>
+</div>
+<div id="trendVeil" class="veil" role="dialog" aria-modal="true" aria-labelledby="trendTitle">
+  <div class="box">
+    <button class="close" id="trendClose" aria-label="关闭">✕</button>
+    <h3 id="trendTitle">积分趋势</h3>
+    <div id="trendBox"></div>
+    <div id="trendTip" class="trend-tip"></div>
+  </div>
+</div>
 <div id="toast"></div>
 <script src="/app.js"></script>
 </body>

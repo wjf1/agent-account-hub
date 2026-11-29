@@ -47,11 +47,27 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 - **推理与账号分离**：hub 不碰推理流量，magpie 的 wb2api provider 可保留也可移除，与 hub 无关。
 - **调度器与 Hub 解耦**：调度器通过 `Runner` 接口调 Hub，测试用桩替换。
 
-## 4. 最近一轮变更与交付成果（P1-1 Qoder CN，2026-11-29）
+## 4. 最近一轮变更与交付成果（P1-1 真实验证，2026-11-29）
 
-### 4.0 本轮总结
+### 4.0 本轮总结：PKCE 设备授权流真实打通 + 多平台同池实测
 
-Qoder 中国版适配器完成（代码 + httptest 测试全绿，提交 `63353eb`），**真实验证阻塞在需要 Qoder 账号**。
+**真实链路验证**（提交 `698f1e4`）：
+- 授权：用户浏览器确认 → poll 拿到 30 天 token（`dt-`，到期 2026-12-29）→ userinfo 取 uid。
+- 额度：`/api/v2/quota/usage` 回读成功（体验版 0 Credits，构成 plan/gift 两桶）。
+- 签到：campaigns 拿到 1 条活动但无可领——`act-202610[action=VIEW_DETAILS status=CLAIMABLE kind= amount=0 start=1792548000]`，即 **10 月历史活动，体验版账号当前无每日 Credits 档期**。结果归 `pending`，调度器次日 10:00 后窗口补拉自动验证真实 claim。
+- 多平台同池：13 WorkBuddy + 1 Qoder = 14 账号同面板，平台筛选/行内签到/余额按钮真实点击走查 + 祖先链断言通过；WorkBuddy 13 账号当日已签全部正确归 `already`。
+
+**协议修正**：
+- PKCE nonce 从 Intl 形态（32-hex）修正为 CN 带横线 uuid4；授权 URL 补 `machine_id`（读 `~/.qoder-cn/.auth/machine_id`，缺则随机）。授权能成功说明服务端宽容，但按规范来。
+
+**新增能力**：
+- `cmd/addqoder` 入池 CLI：设备流（打印 URL → 轮询 → 入池 → 额度回读）/ `-pat` / `-token/-refresh` 三种方式。
+- 签到排障增强：无可领活动时 RawCode 携带每条 campaign 的 `action/claimStatus/kind/amount/start` 摘要，一眼区分「无档期」与「被过滤」。
+- `manual` 登录方式：F12 抓的 `dt-` token 直接入池。
+
+**当前运行态**：hub 实例在 127.0.0.1:7870 运行（正式 data 目录），wb2api key 已配置同步。
+
+### 4.1 上一轮（P1-1 代码与测试，2026-11-29）
 
 | 文件 | 要点 |
 |---|---|
