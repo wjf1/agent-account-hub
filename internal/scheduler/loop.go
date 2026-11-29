@@ -68,6 +68,11 @@ func (s *Scheduler) loop(ctx context.Context) {
 func (s *Scheduler) onTick(ctx context.Context) {
 	now := Now()
 	s.maybePrune(now)
+	s.maybeCron(ctx, now)
+	if now.Minute() == 0 {
+		s.cronConsumedGC(now)
+		s.crons = cronEntries(s.cfg.Crons) // 整点重建（Reload 之外的兜底）
+	}
 	for _, acc := range s.st.List() {
 		if !s.schedulable(acc) {
 			continue

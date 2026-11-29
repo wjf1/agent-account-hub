@@ -7,6 +7,7 @@
 ## [Unreleased]
 
 ### 新增
+- **cron 定时任务编排**：`scheduler.crons` 定义任意时间表（5 字段 cron：分 时 日 月 周，支持 */n 步进、a-b 区间、a,b 列表、7=周日；东八区），到点对匹配平台/分组的账号执行 checkin/balance/keepalive；面板「设置」JSON 里即可配置。
 - **签到成功率统计**：`GET /api/stats?days=N`（按平台×类型：总数/成功/失败/成功率），历史弹窗顶部展示统计徽章。
 - **邮件通知通道**：`webhook.email` SMTP 配置（host 带端口，465 隐式 TLS / 587 STARTTLS），与 webhook 并行发送，失败只记日志。
 - **批量任务过滤**：`POST /api/batch/start` 支持 `platform` / `group` 参数，面板「全部签到/余额」跟随当前平台筛选。

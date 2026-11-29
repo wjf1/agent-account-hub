@@ -18,13 +18,15 @@ import (
 
 // Config 是调度配置。
 type Config struct {
-	CheckinAt          string   `json:"checkin_at"`           // 每日签到时点 "HH:MM"（东八区）；被 checkin_times 覆盖
-	CheckinTimes       []string `json:"checkin_times"`        // 多时段：按时点顺序逐个尝试，签上即止；空则退回单值
-	BalanceAt          string   `json:"balance_at"`           // 每日余额刷新时点
-	BalanceIntervalMin int      `json:"balance_interval_min"` // 余额刷新间隔（分钟），0=只刷一次
-	JitterMax          int      `json:"jitter_max"`           // 时点抖动上限（分钟）
-	CatchUpGapMin      int      `json:"catchup_gap_min"`      // 窗口补拉间隔（分钟）
-	CatchUpRounds      int      `json:"catchup_rounds"`       // 窗口补拉最大轮数
+	CheckinAt    string   `json:"checkin_at"` // 每日签到时点 "HH:MM"（东八区）；被 checkin_times 覆盖
+	CheckinTimes []string `json:"checkin_times"`
+	// Crons 是 cron 定时任务（到点对匹配平台/分组的账号执行 kind）；东八区。
+	Crons              []CronSpec `json:"crons"`                // 多时段：按时点顺序逐个尝试，签上即止；空则退回单值
+	BalanceAt          string     `json:"balance_at"`           // 每日余额刷新时点
+	BalanceIntervalMin int        `json:"balance_interval_min"` // 余额刷新间隔（分钟），0=只刷一次
+	JitterMax          int        `json:"jitter_max"`           // 时点抖动上限（分钟）
+	CatchUpGapMin      int        `json:"catchup_gap_min"`      // 窗口补拉间隔（分钟）
+	CatchUpRounds      int        `json:"catchup_rounds"`       // 窗口补拉最大轮数
 }
 
 // DefaultConfig 返回默认调度配置。
@@ -106,6 +108,8 @@ type Scheduler struct {
 	lastBalance map[string]time.Time
 	// 上次快照清理时间。
 	lastPrune time.Time
+	// cron 任务解析缓存（Reload 重建）。
+	crons []cronEntry
 	// 多时段签到已消费的时点（id|day|slot → true）。
 	consumed map[string]bool
 	// 正在执行的账号，保证单账号串行。
@@ -140,6 +144,7 @@ func New(cfg Config, reg *provider.Registry, st *store.Store, runner Runner, log
 func (s *Scheduler) Reload(cfg Config) {
 	s.mu.Lock()
 	s.cfg = cfg.normalize()
+	s.rebuildCrons()
 	s.mu.Unlock()
 }
 

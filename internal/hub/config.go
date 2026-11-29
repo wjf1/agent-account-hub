@@ -33,14 +33,15 @@ type CustomService = custom.Service
 
 // Config 是 hub 总配置。
 type Config struct {
-	Listen    string           `json:"listen"` // 监听地址，默认 127.0.0.1:7870
-	DataDir   string           `json:"data_dir"`
-	PanelKey  string           `json:"panel_key"` // 面板 API Key；为空则只允许回环访问
-	Scheduler scheduler.Config `json:"scheduler"`
-	WorkBuddy WorkBuddyConfig  `json:"workbuddy"`
-	Webhook   notify.Config    `json:"webhook"`
-	Doubao    DoubaoConfig     `json:"doubao"`
-	Custom    []CustomService  `json:"custom_services"`
+	Listen    string               `json:"listen"` // 监听地址，默认 127.0.0.1:7870
+	DataDir   string               `json:"data_dir"`
+	PanelKey  string               `json:"panel_key"` // 面板 API Key；为空则只允许回环访问
+	Scheduler scheduler.Config     `json:"scheduler"`
+	WorkBuddy WorkBuddyConfig      `json:"workbuddy"`
+	Webhook   notify.Config        `json:"webhook"`
+	Doubao    DoubaoConfig         `json:"doubao"`
+	Custom    []CustomService      `json:"custom_services"`
+	Crons     []scheduler.CronSpec `json:"crons"`
 }
 
 // DefaultConfig 返回默认配置。

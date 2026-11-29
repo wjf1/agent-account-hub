@@ -87,6 +87,11 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 - 修复：doubao balance 空回执 panic（RunTask 解引用 nil）；Esc 关闭历史弹窗接线；
 - 未做（文档 P2 或下轮）：邮件通知通道、cron 表达式、任务模板、TOTP 过码、多用户、浏览器自动化引擎、签到成功率统计。
 
+### 4.5.2 cron 定时任务编排（2026-11-29 深夜，第二批补齐后）
+
+- `scheduler.CronSpec`：name/expr/kind/platform/group/enabled；自写 5 字段解析器（零依赖）支持 */n、a-b、a,b 列表、7=周日兼容；到点对匹配账号 dispatch（走单账号串行锁与通知钩子），本分钟去重 + 整点重建缓存；7 例测试（解析/匹配/分组过滤/去重）。
+- 配置示例：`"crons": [{"name":"夜间保活","expr":"30 3 * * *","kind":"keepalive","group":"备用组","enabled":true}]`。
+
 ### 4.5.1 剩余差距第二批（2026-11-29 深夜）
 
 - **签到成功率统计**：`HistoryStats`（按平台×类型，OK=success+already）+ `GET /api/stats` + 历史弹窗顶部徽章（≥90% 绿 / ≥60% 橙 / 其余红）。
