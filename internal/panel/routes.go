@@ -1,0 +1,153 @@
+package panel
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/wjf1/agent-account-hub/internal/core"
+)
+
+// routes 注册路由。
+func (s *Server) routes() {
+	s.mux.HandleFunc("GET /healthz", s.healthz)
+	s.mux.HandleFunc("GET /{$}", s.index)
+	s.mux.HandleFunc("GET /app.js", s.appJS)
+	s.mux.HandleFunc("GET /api/overview", s.overview)
+	s.mux.HandleFunc("GET /api/accounts", s.listAccounts)
+	s.mux.HandleFunc("POST /api/accounts/{id}/enable", s.enable)
+	s.mux.HandleFunc("POST /api/accounts/{id}/disable", s.disable)
+	s.mux.HandleFunc("POST /api/accounts/{id}/run/{kind}", s.runTask)
+	s.mux.HandleFunc("POST /api/sync", s.sync)
+	s.mux.HandleFunc("GET /api/logs", s.logs)
+}
+
+// healthz 探活。
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "time": time.Now()})
+}
+
+// index 返回页面。
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	b, _ := staticFS.ReadFile("index.html")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(b)
+}
+
+// appJS 返回脚本。
+func (s *Server) appJS(w http.ResponseWriter, r *http.Request) {
+	b, _ := staticFS.ReadFile("app.js")
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(b)
+}
+
+// overview 返回 KPI 与账号列表。
+func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
+	accs := s.h.Store().List()
+	var ready, dead, checked, cooldown int
+	var credits float64
+	for _, a := range accs {
+		switch a.Status() {
+		case "ready":
+			ready++
+		case "session_dead":
+			dead++
+		case "cooldown":
+			cooldown++
+		}
+		if a.LastBalance != nil {
+			credits += a.LastBalance.Total
+		}
+		if res, ok := a.LastResult[core.TaskCheckin]; ok && res.Status.IsTerminalOK() && sameDay(res.At) {
+			checked++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true,
+		"kpi": map[string]any{
+			"total": len(accs), "ready": ready, "session_dead": dead,
+			"cooldown": cooldown, "checked_today": checked, "credits": credits,
+		},
+		"platforms": platformsOf(s.h),
+		"scheduler": s.h.Scheduler().Running(),
+		"time":      time.Now(),
+	})
+}
+
+// listAccounts 返回账号列表。
+func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
+	accs := s.h.Store().List()
+	out := make([]accountView, 0, len(accs))
+	q := r.URL.Query().Get("platform")
+	for _, a := range accs {
+		if q != "" && string(a.Platform) != q {
+			continue
+		}
+		out = append(out, toView(a))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "accounts": out})
+}
+
+// enable 启用账号。
+func (s *Server) enable(w http.ResponseWriter, r *http.Request) {
+	if err := s.h.Store().SetEnabled(r.PathValue("id"), true); err != nil {
+		errJSON(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// disable 停用账号。
+func (s *Server) disable(w http.ResponseWriter, r *http.Request) {
+	if err := s.h.Store().SetEnabled(r.PathValue("id"), false); err != nil {
+		errJSON(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// runTask 手动触发一次任务。
+func (s *Server) runTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	kind := core.TaskKind(r.PathValue("kind"))
+	acc, ok := s.h.Store().Get(id)
+	if !ok {
+		errJSON(w, http.StatusNotFound, "账号不存在")
+		return
+	}
+	switch kind {
+	case core.TaskCheckin, core.TaskBalance, core.TaskKeepalive:
+	default:
+		errJSON(w, http.StatusBadRequest, "不支持的任务类型")
+		return
+	}
+	res, err := s.h.Scheduler().RunNow(r.Context(), acc, kind)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res})
+}
+
+// sync 触发一次 wb2api 账号同步。
+func (s *Server) sync(w http.ResponseWriter, r *http.Request) {
+	n, err := s.h.SyncWorkBuddy(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "synced": n})
+}
+
+// logs 返回环形日志。
+func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "logs": s.logBuf.snapshot()})
+}
+
+// sameDay 判断 t 是否在今天（东八区）。
+func sameDay(t time.Time) bool {
+	tz := time.FixedZone("UTC+8", 8*60*60)
+	now := time.Now().In(tz)
+	return t.In(tz).Format("2006-01-02") == now.Format("2006-01-02")
+}

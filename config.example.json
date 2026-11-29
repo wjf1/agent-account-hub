@@ -1,0 +1,18 @@
+{
+  "listen": "127.0.0.1:7870",
+  "data_dir": "data",
+  "panel_key": "",
+  "scheduler": {
+    "checkin_at": "00:05",
+    "balance_at": "00:30",
+    "balance_interval_min": 60,
+    "jitter_max": 20,
+    "catchup_gap_min": 10,
+    "catchup_rounds": 6
+  },
+  "workbuddy": {
+    "base_url": "http://127.0.0.1:7863",
+    "api_key": "",
+    "sync_enabled": true
+  }
+}

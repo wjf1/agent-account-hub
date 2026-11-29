@@ -1,0 +1,153 @@
+package hub
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/wjf1/agent-account-hub/internal/core"
+	"github.com/wjf1/agent-account-hub/internal/provider"
+	"github.com/wjf1/agent-account-hub/internal/providers/workbuddy"
+	"github.com/wjf1/agent-account-hub/internal/scheduler"
+	"github.com/wjf1/agent-account-hub/internal/store"
+)
+
+// Hub 是装配根。
+type Hub struct {
+	cfg   Config
+	reg   *provider.Registry
+	st    *store.Store
+	sched *scheduler.Scheduler
+	log   *slog.Logger
+	wb    *workbuddy.Provider
+}
+
+// New 装配 Hub：打开存储、注册 Provider、创建调度器（不启动）。
+func New(cfg Config, log *slog.Logger) (*Hub, error) {
+	st, err := store.Open(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	reg := provider.NewRegistry()
+	wb := workbuddy.New(cfg.WorkBuddy.BaseURL, cfg.WorkBuddy.APIKey, core.RegionCN)
+	reg.Register(wb)
+	h := &Hub{cfg: cfg, reg: reg, st: st, log: log, wb: wb}
+	h.sched = scheduler.New(cfg.Scheduler, reg, st, h, log)
+	return h, nil
+}
+
+// Store 返回存储。
+func (h *Hub) Store() *store.Store { return h.st }
+
+// Registry 返回 Provider 注册表。
+func (h *Hub) Registry() *provider.Registry { return h.reg }
+
+// Scheduler 返回调度器。
+func (h *Hub) Scheduler() *scheduler.Scheduler { return h.sched }
+
+// SetLogger 替换日志器（面板环形缓冲挂上之后调用）。
+func (h *Hub) SetLogger(l *slog.Logger) {
+	h.log = l
+	h.sched.SetLogger(l)
+}
+
+// Start 启动调度器；若开启同步则先从 wb2api 拉一次账号。
+func (h *Hub) Start(ctx context.Context) {
+	if h.cfg.WorkBuddy.SyncEnabled {
+		if n, err := h.SyncWorkBuddy(ctx); err != nil {
+			h.log.Warn("wb2api 账号同步失败", "err", err)
+		} else {
+			h.log.Info("wb2api 账号同步完成", "count", n)
+		}
+	}
+	h.sched.Start(ctx)
+}
+
+// Stop 停止调度器。
+func (h *Hub) Stop() { h.sched.Stop() }
+
+// SyncWorkBuddy 从 wb2api 拉取账号列表并 upsert 进本地池。
+// 只同步元数据（uid / realm），不碰凭据；wb2api 侧已禁用的账号本地也禁用。
+func (h *Hub) SyncWorkBuddy(ctx context.Context) (int, error) {
+	creds, sts, err := h.wb.ListAccounts(ctx)
+	if err != nil {
+		return 0, err
+	}
+	byUID := map[string]bool{}
+	for _, s := range sts {
+		byUID[s.UID] = !s.Disabled && s.DeadKind != "banned"
+	}
+	n := 0
+	for _, c := range creds {
+		acc := &store.Account{
+			Platform:   core.PlatformWorkBuddy,
+			Region:     c.Region,
+			AccountID:  c.AccountID,
+			Label:      labelOf(sts, c.AccountID),
+			Enabled:    byUID[c.AccountID],
+			Credential: c,
+		}
+		// 已存在的账号保留本地运行态与备注。
+		id := store.MakeID(acc.Platform, acc.Region, acc.AccountID)
+		if old, ok := h.st.Get(id); ok {
+			acc.Label = old.Label
+			acc.Enabled = byUID[c.AccountID] && old.Enabled
+			acc.LastResult = old.LastResult
+			acc.LastBalance = old.LastBalance
+			acc.BalanceAt = old.BalanceAt
+			acc.SessionDead = old.SessionDead
+			acc.ConsecutiveFails = old.ConsecutiveFails
+			acc.CooldownUntil = old.CooldownUntil
+			acc.CreatedAt = old.CreatedAt
+		}
+		if err := h.st.Upsert(acc); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func labelOf(sts []workbuddy.Status, uid string) string {
+	for _, s := range sts {
+		if s.UID == uid && s.Nickname != "" {
+			return s.Nickname
+		}
+	}
+	return uid
+}
+
+// RunTask 实现 scheduler.Runner：取 Provider → 执行 → 落盘。
+func (h *Hub) RunTask(ctx context.Context, acc *store.Account, kind core.TaskKind) (*core.TaskResult, error) {
+	p, ok := h.reg.Get(acc.Platform)
+	if !ok {
+		return nil, fmt.Errorf("hub: 未注册的平台 %s", acc.Platform)
+	}
+	// 凭据将到期时先续期。
+	if acc.Credential != nil && acc.Credential.NeedsRefresh(time.Now()) {
+		if nc, err := p.Refresh(ctx, acc.Credential); err == nil && nc != nil {
+			_ = h.st.UpdateCredential(acc.ID, nc)
+			acc.Credential = nc
+		}
+	}
+	res, err := p.Run(ctx, acc.Credential, kind)
+	if err != nil {
+		fallback := &core.TaskResult{
+			Kind: kind, Status: core.StatusUnknown,
+			Message: "执行异常: " + err.Error(), At: time.Now(),
+		}
+		_ = h.st.RecordResult(acc.ID, *fallback)
+		return fallback, err
+	}
+	if err := h.st.RecordResult(acc.ID, *res); err != nil {
+		h.log.Warn("落盘任务结果失败", "account", acc.ID, "err", err)
+	}
+	// 签到 / 余额任务完成后顺手刷一次余额快照。
+	if kind == core.TaskCheckin || kind == core.TaskBalance {
+		if b, berr := p.Balance(ctx, acc.Credential); berr == nil && b != nil {
+			_ = h.st.RecordBalance(acc.ID, *b, time.Now())
+		}
+	}
+	return res, nil
+}

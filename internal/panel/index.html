@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Account Hub · 账号池网关</title>
+<style>
+:root{
+  --bg:#f5f6f8;--card:#fff;--ink:#1f2329;--ink-2:#5f6672;--ink-3:#8a919c;
+  --line:#e6e8eb;--brand:#2b6cb0;--ok:#2e9e5b;--warn:#d9822b;--bad:#c93c3c;
+  --mono:ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0}
+header .sub{color:var(--ink-3);font-size:12px}
+header .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+main{max-width:1200px;margin:0 auto;padding:16px 20px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi .n{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi .l{color:var(--ink-3);font-size:12px;margin-top:2px}
+.kpi.ok .n{color:var(--ok)} .kpi.bad .n{color:var(--bad)} .kpi.warn .n{color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:16px}
+.card-h{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.card-h h2{font-size:14px;margin:0}
+.card-h .tools{margin-left:auto;display:flex;gap:8px}
+button,select,input[type=text]{font:inherit;border:1px solid var(--line);border-radius:6px;padding:4px 10px;background:#fff;color:var(--ink)}
+button{cursor:pointer} button:hover{border-color:var(--brand);color:var(--brand)}
+button.xs{padding:2px 8px;font-size:12px}
+button:disabled{opacity:.5;cursor:default}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--ink-3);font-weight:500;background:#fafbfc;position:sticky;top:0}
+td.num{text-align:right}
+.tag{display:inline-block;padding:1px 7px;border-radius:4px;font-size:11px;border:1px solid var(--line);color:var(--ink-2)}
+.tag.wb{color:#1a73e8;border-color:#c6dafc;background:#eef4fe}
+.tag.qd{color:#7b3fa0;border-color:#e1d0ee;background:#f6effa}
+.st{display:inline-flex;align-items:center;gap:6px}
+.st i{width:8px;height:8px;border-radius:50%;background:var(--ink-3);display:inline-block}
+.st.ready i{background:var(--ok)} .st.cooldown i{background:var(--warn)}
+.st.session_dead i,.st.disabled i{background:var(--bad)}
+.bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;min-width:80px}
+.bar b{display:block;height:100%;background:var(--brand)}
+.res-ok{color:var(--ok)} .res-bad{color:var(--bad)} .res-warn{color:var(--warn)} .res-mute{color:var(--ink-3)}
+#logBox{max-height:260px;overflow:auto;padding:8px 14px;font:12px/1.6 var(--mono)}
+#logBox .lv-warn{color:var(--warn)} #logBox .lv-err{color:var(--bad)}
+.empty{padding:20px;text-align:center;color:var(--ink-3)}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+#keyBar{display:none;gap:8px;align-items:center}
+#keyBar.show{display:flex}
+.mute{color:var(--ink-3);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Account Hub</h1>
+  <span class="sub">多平台账号池 · 签到 · 积分</span>
+  <div class="right">
+    <span id="schedTag" class="tag">调度器</span>
+    <div id="keyBar"><input id="keyInput" type="text" placeholder="面板 API Key" style="width:220px"><button id="keySave" class="xs">保存</button></div>
+    <button id="btnSync" class="xs">同步 wb2api</button>
+    <button id="btnRefresh" class="xs">刷新</button>
+  </div>
+</header>
+<main>
+  <section class="kpis" id="kpis">
+    <div class="kpi"><div class="n" id="kTotal">–</div><div class="l">账号总数</div></div>
+    <div class="kpi ok"><div class="n" id="kReady">–</div><div class="l">可用</div></div>
+    <div class="kpi ok"><div class="n" id="kChecked">–</div><div class="l">今日已签</div></div>
+    <div class="kpi"><div class="n" id="kCredits">–</div><div class="l">积分总额</div></div>
+    <div class="kpi bad"><div class="n" id="kDead">–</div><div class="l">登录失效</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h">
+      <h2>账号池</h2>
+      <select id="fPlatform"><option value="">全部平台</option></select>
+      <span id="accCount" class="mute"></span>
+      <div class="tools">
+        <button id="btnCheckinAll" class="xs">全部签到</button>
+      </div>
+    </div>
+    <table id="accTable">
+      <thead><tr>
+        <th>平台</th><th>账号</th><th>状态</th><th class="num">积分</th><th>今日签到</th><th>最近余额</th><th>操作</th>
+      </tr></thead>
+      <tbody id="accBody"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>运行日志</h2></div>
+    <div id="logBox"><div class="empty">暂无日志</div></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

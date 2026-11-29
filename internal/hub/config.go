@@ -1,0 +1,76 @@
+// Package hub 是账号池网关的装配层：持有 Provider 注册表、存储、调度器，
+// 实现 Runner（调度器 → Provider → 落盘），并负责从上游同步账号。
+package hub
+
+import (
+	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"github.com/wjf1/agent-account-hub/internal/scheduler"
+)
+
+// WorkBuddyConfig 是 WorkBuddy 代理适配器配置。
+type WorkBuddyConfig struct {
+	BaseURL string `json:"base_url"` // wb2api 地址，默认 http://127.0.0.1:7863
+	APIKey  string `json:"api_key"`  // 与 wb2api config.json 的 api_key 一致
+	// SyncEnabled 为 true 时自动从 wb2api 拉取账号进池（只读同步，不碰凭据）。
+	SyncEnabled bool `json:"sync_enabled"`
+}
+
+// Config 是 hub 总配置。
+type Config struct {
+	Listen    string           `json:"listen"` // 监听地址，默认 127.0.0.1:7870
+	DataDir   string           `json:"data_dir"`
+	PanelKey  string           `json:"panel_key"` // 面板 API Key；为空则只允许回环访问
+	Scheduler scheduler.Config `json:"scheduler"`
+	WorkBuddy WorkBuddyConfig  `json:"workbuddy"`
+	Extra     map[string]any   `json:"-"`
+}
+
+// DefaultConfig 返回默认配置。
+func DefaultConfig() Config {
+	return Config{
+		Listen:    "127.0.0.1:7870",
+		DataDir:   "data",
+		PanelKey:  "",
+		Scheduler: scheduler.DefaultConfig(),
+		WorkBuddy: WorkBuddyConfig{
+			BaseURL:     "http://127.0.0.1:7863",
+			SyncEnabled: true,
+		},
+	}
+}
+
+// LoadConfig 读取配置文件；不存在则写入默认配置。未知字段保留在 Extra。
+func LoadConfig(path string) (Config, error) {
+	cfg := DefaultConfig()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+				if out, merr := json.MarshalIndent(cfg, "", "  "); merr == nil {
+					_ = os.WriteFile(path, out, 0o600)
+				}
+			}
+			return cfg, nil
+		}
+		return cfg, err
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return cfg, err
+	}
+	if cfg.Listen == "" {
+		cfg.Listen = DefaultConfig().Listen
+	}
+	if cfg.DataDir == "" {
+		cfg.DataDir = DefaultConfig().DataDir
+	}
+	return cfg, nil
+}
+
+// Logger 构造默认日志器。
+func Logger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+}
