@@ -68,6 +68,8 @@ td.num{text-align:right}
 #keyBar{display:none;gap:8px;align-items:center}
 #keyBar.show{display:flex}
 .mute{color:var(--ink-3);font-size:12px}
+#batchBar{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:16px}
+#batchHead{display:flex;align-items:center;gap:10px;margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -91,6 +93,14 @@ td.num{text-align:right}
     <div class="kpi bad"><div class="n" id="kDead">–</div><div class="l">登录失效</div></div>
   </section>
 
+  <div id="batchBar" style="display:none" role="status" aria-live="polite">
+    <div id="batchHead">
+      <span id="batchText" class="mute"></span>
+      <button id="batchStop" class="xs">停止</button>
+    </div>
+    <div class="bar" style="min-width:100%"><b id="batchFill" style="width:0%"></b></div>
+  </div>
+
   <section class="card">
     <div class="card-h">
       <h2>账号池</h2>
@@ -98,6 +108,7 @@ td.num{text-align:right}
       <span id="accCount" class="mute"></span>
       <div class="tools">
         <button id="btnCheckinAll" class="xs">全部签到</button>
+        <button id="btnBalanceAll" class="xs">全部余额</button>
       </div>
     </div>
     <table id="accTable">

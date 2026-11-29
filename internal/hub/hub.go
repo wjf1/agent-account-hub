@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/wjf1/agent-account-hub/internal/core"
@@ -25,6 +26,12 @@ type Hub struct {
 	log   *slog.Logger
 	wb    *workbuddy.Provider
 	nm    *notify.Notifier
+	batch struct {
+		mu   sync.Mutex
+		seq  int
+		cur  *batchState
+		stop chan struct{}
+	}
 }
 
 // New 装配 Hub：打开存储、注册 Provider、创建调度器（不启动）。

@@ -184,17 +184,53 @@
     }).catch(function (e) { toast(e.message); });
   });
 
-  $('btnCheckinAll').addEventListener('click', function () {
-    var list = state.accounts.filter(function (a) { return a.enabled && a.status !== 'session_dead'; });
-    if (!list.length) { toast('没有可签到的账号'); return; }
-    toast('开始签到 ' + list.length + ' 个账号');
-    var i = 0;
-    function next() {
-      if (i >= list.length) { loadAll(); return; }
-      api('POST', '/api/accounts/' + encodeURIComponent(list[i].id) + '/run/checkin')
-        .catch(function () {}).then(function () { i++; next(); });
+  // ---- 批量任务（全部签到 / 全部余额） ----
+  var batchTimer = null;
+  function startBatch(kind) {
+    api('POST', '/api/batch/start', { kind: kind }).then(function (r) {
+      if (!r.json.ok) { toast(r.json.error || '启动失败'); return; }
+      $('batchBar').style.display = '';
+      $('batchFill').style.width = '0%';
+      $('batchText').textContent = (kind === 'checkin' ? '全部签到' : '全部余额') + '：0/' + r.json.total;
+      pollBatch();
+    }).catch(function (e) { toast(e.message); });
+  }
+  function pollBatch() {
+    if (batchTimer) clearTimeout(batchTimer);
+    batchTimer = setTimeout(function () {
+      api('GET', '/api/batch/status').then(function (r) {
+        var j = r.json;
+        if (!j.ok || !j.batch) {
+          $('batchBar').style.display = 'none';
+          loadAll();
+          return;
+        }
+        var b = j.batch;
+        var pct = b.total ? Math.round(b.done / b.total * 100) : 0;
+        $('batchFill').style.width = pct + '%';
+        $('batchText').textContent = (b.kind === 'checkin' ? '全部签到' : '全部余额') +
+          '：' + b.done + '/' + b.total + (b.running ? '（当前：' + currentItem(b) + '）' : '（已完成）');
+        if (b.running) { pollBatch(); return; }
+        $('batchText').textContent += '，即将刷新列表…';
+        loadAll();
+        batchTimer = setTimeout(function () {
+          $('batchBar').style.display = 'none';
+        }, 3000);
+      }).catch(function () { batchTimer = setTimeout(pollBatch, 4000); });
+    }, 1500);
+  }
+  function currentItem(b) {
+    for (var i = 0; i < b.items.length; i++) {
+      if (b.items[i].status === 'running') return b.items[i].label;
     }
-    next();
+    return '';
+  }
+  $('btnCheckinAll').addEventListener('click', function () { startBatch('checkin'); });
+  $('btnBalanceAll').addEventListener('click', function () { startBatch('balance'); });
+  $('batchStop').addEventListener('click', function () {
+    api('POST', '/api/batch/stop').then(function (r) {
+      toast(r.json.ok ? '已请求停止' : (r.json.error || '停止失败'));
+    }).catch(function (e) { toast(e.message); });
   });
 
   $('keySave').addEventListener('click', function () {

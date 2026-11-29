@@ -128,6 +128,11 @@ func (s *Store) loadSnapshots() error {
 
 // flushAccounts 把内存账号落盘（调用方须持锁）。
 func (s *Store) flushAccounts() error {
+	lk, err := acquireLock(s.dir, "accounts.lock")
+	if err != nil {
+		return err
+	}
+	defer lk.release()
 	out := struct {
 		Accounts []diskAccount `json:"accounts"`
 	}{Accounts: make([]diskAccount, 0, len(s.accounts))}
@@ -163,6 +168,11 @@ func (s *Store) flushAccounts() error {
 
 // flushSnapshots 把快照落盘（调用方须持锁）。
 func (s *Store) flushSnapshots() error {
+	lk, err := acquireLock(s.dir, "snapshots.lock")
+	if err != nil {
+		return err
+	}
+	defer lk.release()
 	b, err := json.Marshal(s.snapshots)
 	if err != nil {
 		return err

@@ -95,6 +95,8 @@ type Scheduler struct {
 	catchup map[string]catchupState
 	// 每账号最后一次余额刷新时间。
 	lastBalance map[string]time.Time
+	// 上次快照清理时间。
+	lastPrune time.Time
 	// 正在执行的账号，保证单账号串行。
 	inflight map[string]bool
 }
@@ -117,6 +119,7 @@ func New(cfg Config, reg *provider.Registry, st *store.Store, runner Runner, log
 		firstDay:    map[string]string{},
 		catchup:     map[string]catchupState{},
 		lastBalance: map[string]time.Time{},
+		lastPrune:   time.Now(),
 		inflight:    map[string]bool{},
 	}
 }

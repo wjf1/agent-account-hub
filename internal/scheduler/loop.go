@@ -64,9 +64,10 @@ func (s *Scheduler) loop(ctx context.Context) {
 	}
 }
 
-// onTick 遍历账号，判定每个账号此刻是否有到期任务。
+// onTick 遍历账号，判定每个账号此刻是否有到期任务；顺带每小时清理过期快照。
 func (s *Scheduler) onTick(ctx context.Context) {
 	now := Now()
+	s.maybePrune(now)
 	for _, acc := range s.st.List() {
 		if !s.schedulable(acc) {
 			continue
@@ -83,6 +84,22 @@ func (s *Scheduler) onTick(ctx context.Context) {
 		if hasTask(caps, core.TaskBalance) {
 			s.maybeBalance(ctx, acc, now, checkinDispatched)
 		}
+	}
+}
+
+// snapshotRetention 是余额快照保留期。
+const snapshotRetention = 30 * 24 * time.Hour
+
+// maybePrune 每小时清理一次过期快照（PruneSnapshots 自带互斥，重复调用无害）。
+func (s *Scheduler) maybePrune(now time.Time) {
+	s.mu.Lock()
+	due := now.Sub(s.lastPrune) >= time.Hour
+	if due {
+		s.lastPrune = now
+	}
+	s.mu.Unlock()
+	if due {
+		s.st.PruneSnapshots(now.Add(-snapshotRetention))
 	}
 }
 

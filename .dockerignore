@@ -1,0 +1,10 @@
+.git
+.github
+data
+*.exe
+*.log
+docs
+scripts
+node_modules
+Dockerfile
+docker-compose.yml

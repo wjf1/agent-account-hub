@@ -22,6 +22,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/qoder/device/poll", s.qoderPoll)
 	s.mux.HandleFunc("POST /api/doubao/login", s.doubaoLogin)
 	s.mux.HandleFunc("POST /api/doubao/import-local", s.doubaoImportLocal)
+	s.mux.HandleFunc("POST /api/batch/start", s.batchStart)
+	s.mux.HandleFunc("POST /api/batch/stop", s.batchStop)
+	s.mux.HandleFunc("GET /api/batch/status", s.batchStatus)
 	s.mux.HandleFunc("POST /api/sync", s.sync)
 	s.mux.HandleFunc("GET /api/logs", s.logs)
 }

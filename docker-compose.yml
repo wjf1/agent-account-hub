@@ -1,0 +1,13 @@
+services:
+  agent-account-hub:
+    build: .
+    image: wjf1/agent-account-hub:latest
+    container_name: agent-account-hub
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7870:7870"
+    volumes:
+      - ./data:/data          # accounts.json / snapshots.json / master.key
+      - ./config.json:/data/config.json:ro
+    environment:
+      TZ: Asia/Shanghai
