@@ -67,6 +67,8 @@ func (n *Notifier) sendEmail(cfg Config, p Payload) {
 		}
 		if err := sendBody(client, e.User, tos, msg); err != nil {
 			n.log.Warn("邮件发送失败(SSL)", "err", err)
+		} else {
+			n.log.Info("邮件已发送", "to", e.To, "subject", subject)
 		}
 		return
 	}
@@ -74,6 +76,8 @@ func (n *Notifier) sendEmail(cfg Config, p Payload) {
 	auth := smtp.PlainAuth("", e.User, e.Pass, hostOnly(e.Host))
 	if err := smtp.SendMail(e.Host, auth, e.User, tos, []byte(msg)); err != nil {
 		n.log.Warn("邮件发送失败", "err", err)
+	} else {
+		n.log.Info("邮件已发送", "to", e.To, "subject", subject)
 	}
 }
 

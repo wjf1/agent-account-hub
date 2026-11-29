@@ -38,6 +38,10 @@ func main() {
 	if abs, err := filepath.Abs(cfg.DataDir); err == nil {
 		cfg.DataDir = abs
 	}
+	cfgPathAbs := *cfgPath
+	if abs, err := filepath.Abs(cfgPathAbs); err == nil {
+		cfgPathAbs = abs // 面板热应用写盘必须落同一文件（相对路径会随 cwd 漂移）
+	}
 
 	log := hub.Logger()
 	slog.SetDefault(log)
@@ -49,7 +53,7 @@ func main() {
 	}
 	defer h.Stop()
 
-	srv := panel.New(h, cfg.PanelKey, cfg.Listen)
+	srv := panel.New(h, cfg.PanelKey, cfg.Listen, cfgPathAbs)
 	// 日志同时写 stderr 与面板环形缓冲；Hub 内部的日志器在 New 之后替换。
 	log = slog.New(multiHandler{hs: []slog.Handler{
 		slog.NewTextHandler(os.Stderr, nil),

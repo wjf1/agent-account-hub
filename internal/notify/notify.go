@@ -1,4 +1,4 @@
-// Package notify 提供任务结果与账号异常的 Webhook 通知。
+// Package notify 提供任务结果与账号异常的 Webhook / 邮件通知。
 // 设计约束：通知失败只记日志、绝不重试、绝不阻塞主流程——通知是副线，
 // 不能让一次钉钉/服务器抖动影响签到本身。
 package notify
@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,7 +18,7 @@ import (
 	"github.com/wjf1/agent-account-hub/internal/core"
 )
 
-// Config 是 Webhook 配置。
+// Config 是通知配置。
 type Config struct {
 	Enabled bool   `json:"enabled"`
 	URL     string `json:"url"`    // 通用 JSON POST 接收端（钉钉/飞书自定义机器人均可适配）
@@ -43,7 +44,7 @@ func DefaultConfig() Config {
 
 // Payload 是推送给接收端的 JSON 形状。
 type Payload struct {
-	Event    string    `json:"event"` // task_done
+	Event    string    `json:"event"` // task_done / credit_below_threshold
 	Platform string    `json:"platform"`
 	Account  string    `json:"account"` // label（人类可读）
 	Kind     string    `json:"kind"`    // checkin / balance / keepalive
@@ -60,11 +61,9 @@ type Notifier struct {
 	log *slog.Logger
 }
 
-// UpdateConfig 热更新通知配置。
-func (n *Notifier) UpdateConfig(cfg Config) {
-	n.mu.Lock()
-	n.cfg = cfg
-	n.mu.Unlock()
+// New 创建通知器；未启用时返回的实例所有方法为空操作。
+func New(cfg Config, log *slog.Logger) *Notifier {
+	return &Notifier{cfg: cfg, hc: &http.Client{Timeout: 5 * time.Second}, log: log}
 }
 
 // snapshot 返回配置副本（热更新安全读）。
@@ -74,35 +73,117 @@ func (n *Notifier) snapshot() Config {
 	return n.cfg
 }
 
-// New 创建通知器；未启用时返回的实例所有方法为空操作。
-func New(cfg Config, log *slog.Logger) *Notifier {
-	return &Notifier{cfg: cfg, hc: &http.Client{Timeout: 5 * time.Second}, log: log}
+// UpdateConfig 热更新通知配置。
+func (n *Notifier) UpdateConfig(cfg Config) {
+	n.mu.Lock()
+	n.cfg = cfg
+	n.mu.Unlock()
 }
 
-// Enabled 返回是否启用。
-func (n *Notifier) Enabled() bool { c := n.snapshot(); return c.Enabled && c.URL != "" }
+// Enabled 返回 webhook 是否启用。
+func (n *Notifier) Enabled() bool {
+	c := n.snapshot()
+	return c.Enabled && c.URL != ""
+}
 
-// TaskDone 推送一次任务结果。仅在启用且（非 only_alert 或结果异常）时真正发送。
+// TaskDone 推送一次任务结果：webhook（json/dingtalk/feishu/telegram 包装）
+// 与邮件通道并行；仅在启用且（非 only_alert 或结果异常）时真正发送。
 func (n *Notifier) TaskDone(platform core.Platform, label string, res *core.TaskResult) {
 	cfg := n.snapshot()
-	if !cfg.Enabled || cfg.URL == "" || res == nil {
+	if res == nil {
 		return
 	}
-	if cfg.OnlyAlert && !isAlerting(res.Status) {
-		return
+	if webhookActive(cfg) && (!cfg.OnlyAlert || isAlerting(res.Status)) {
+		p := Payload{
+			Event:    "task_done",
+			Platform: string(platform),
+			Account:  label,
+			Kind:     string(res.Kind),
+			Status:   string(res.Status),
+			Message:  res.Message,
+			At:       res.At,
+		}
+		go n.sendWebhook(cfg, p) // 异步：不阻塞调度器
 	}
+	if emailActive(cfg.Email) && (!cfg.OnlyAlert || isAlerting(res.Status)) {
+		p := Payload{
+			Event:    "task_done",
+			Platform: string(platform),
+			Account:  label,
+			Kind:     string(res.Kind),
+			Status:   string(res.Status),
+			Message:  res.Message,
+			At:       res.At,
+		}
+		go n.sendEmail(cfg, p)
+	}
+}
+
+// ThresholdAlert 推送额度低于阈值告警（webhook + 邮件并行）。
+func (n *Notifier) ThresholdAlert(platform core.Platform, label string, total, threshold float64) {
+	cfg := n.snapshot()
 	p := Payload{
-		Event:    "task_done",
+		Event:    "credit_below_threshold",
 		Platform: string(platform),
 		Account:  label,
-		Kind:     string(res.Kind),
-		Status:   string(res.Status),
-		Message:  res.Message,
-		At:       res.At,
+		Kind:     "balance",
+		Status:   "alert",
+		Message:  "积分 " + floatStr(total) + " 低于阈值 " + floatStr(threshold),
+		At:       time.Now(),
 	}
-	go n.sendWith(cfg, p) // 异步：不阻塞调度器
-	if e := cfg.Email; e != nil && e.Enabled {
-		go n.sendEmail(cfg, p) // 邮件通道并行
+	if webhookActive(cfg) {
+		go n.sendWebhook(cfg, p)
+	}
+	if emailActive(cfg.Email) {
+		go n.sendEmail(cfg, p)
+	}
+}
+
+// webhookActive 判断 webhook 是否可用。
+func webhookActive(cfg Config) bool { return cfg.Enabled && cfg.URL != "" }
+
+// emailActive 判断邮件是否可用。
+func emailActive(e *EmailConfig) bool {
+	return e != nil && e.Enabled && e.Host != "" && e.User != "" && e.Pass != "" && e.To != ""
+}
+
+// floatStr 简洁数值格式。
+func floatStr(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+
+// isAlerting 判断状态是否值得告警。
+func isAlerting(s core.Status) bool {
+	switch s {
+	case core.StatusSessionDead, core.StatusBlocked, core.StatusRateLimited, core.StatusUnknown:
+		return true
+	}
+	return false
+}
+
+// sendWebhook 发送一条通知（按 Format 包装），失败只记日志。
+func (n *Notifier) sendWebhook(cfg Config, p Payload) {
+	body, berr := wrapBody(cfg, p)
+	if berr != nil {
+		n.log.Warn("webhook 消息包装失败", "err", berr)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL, bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if cfg.Format != "telegram" && cfg.Secret != "" {
+		req.Header.Set("X-Notify-Secret", cfg.Secret)
+	}
+	resp, err := n.hc.Do(req)
+	if err != nil {
+		n.log.Warn("webhook 推送失败", "err", err)
+		return
+	}
+	defer func() { drain(resp) }()
+	if resp.StatusCode >= 300 {
+		n.log.Warn("webhook 接收端返回异常状态", "status", resp.StatusCode)
 	}
 }
 
@@ -121,65 +202,11 @@ func wrapBody(cfg Config, p Payload) ([]byte, error) {
 	}
 }
 
-// ThresholdAlert 推送额度低于阈值告警。
-func (n *Notifier) ThresholdAlert(platform core.Platform, label string, total, threshold float64) {
-	cfg := n.snapshot()
-	if !cfg.Enabled || cfg.URL == "" {
-		return
+// drain 读掉并丢弃响应体（连接复用）。
+func drain(resp *http.Response) {
+	if resp != nil && resp.Body != nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
 	}
-	go n.sendWith(cfg, Payload{
-		Event: "credit_below_threshold", Platform: string(platform), Account: label,
-		Kind: "balance", Status: "alert",
-		Message: "积分 " + floatStr(total) + " 低于阈值 " + floatStr(threshold), At: time.Now(),
-	})
 }
 
-// floatStr 简洁数值格式。
-func floatStr(f float64) string {
-	return strconv.FormatFloat(f, 'f', -1, 64)
-}
-
-// isAlerting 判断状态是否值得告警。
-func isAlerting(s core.Status) bool {
-	switch s {
-	case core.StatusSessionDead, core.StatusBlocked, core.StatusRateLimited, core.StatusUnknown:
-		return true
-	}
-	return false
-}
-
-// sendWith 发送一条通知（带 secret 头），失败只记日志。
-func (n *Notifier) sendWith(cfg Config, p Payload) {
-	body, err := json.Marshal(p)
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.cfg.URL, bytes.NewReader(body))
-	if err != nil {
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	body, berr := wrapBody(cfg, p)
-	if berr != nil {
-		n.log.Warn("webhook 消息包装失败", "err", berr)
-		return
-	}
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	req.ContentLength = int64(len(body))
-	if cfg.Format == "telegram" {
-		// Telegram 不认自定义头，chat_id 走 body。
-	} else if cfg.Secret != "" {
-		req.Header.Set("X-Notify-Secret", cfg.Secret)
-	}
-	resp, err := n.hc.Do(req)
-	if err != nil {
-		n.log.Warn("webhook 推送失败", "err", err)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		n.log.Warn("webhook 接收端返回异常状态", "status", resp.StatusCode)
-	}
-}
+var _ = fmt.Sprintf
