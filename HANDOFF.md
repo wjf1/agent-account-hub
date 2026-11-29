@@ -47,9 +47,20 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 - **推理与账号分离**：hub 不碰推理流量，magpie 的 wb2api provider 可保留也可移除，与 hub 无关。
 - **调度器与 Hub 解耦**：调度器通过 `Runner` 接口调 Hub，测试用桩替换。
 
-## 4. 最近一轮变更与交付成果（P1-1 真实验证，2026-11-29）
+## 4. 最近一轮变更与交付成果（P1-2 Intl + P3 豆包 + 部署，2026-11-29 晚）
 
-### 4.0 本轮总结：PKCE 设备授权流真实打通 + 多平台同池实测
+### 4.0 本轮总结（提交 b5d5d96）
+
+| 交付 | 要点 |
+|---|---|
+| **计划任务** | `AgentAccountHub` 注册成功（SYSTEM / 开机延迟 30s / 失败重试 3×1min / State=Ready）。重启后 hub 自动接管。 |
+| **Qoder Intl（P1-2）** | 单 Provider 双 region（凭据 Region 路由 base）。Intl 活动头带完整设备身份（`runtime-info.exe` 真指纹，env 码 Intl=3/CN=0，缓存 10 分钟，无客户端降级 os+hostname、绝不伪造）；授权 URL 无 redirect/machine_id、nonce 32-hex；quota 失败降级 `/api/v1/me/usage`。面板添加账号支持 `?region=global`。 |
+| **豆包（P3）** | Cookie 协议（`sessionid` 必需）；额度百分比制（`%` 计价 + 会员到期）；保活探针 + Set-Cookie 滑动续期回写；**签到显式开关**（`doubao.checkin_enabled` 默认关）。`cmd/adddoubao` 入池。 |
+| **真实验证状态** | Qoder CN 已真实打通；**Intl 与豆包均未打真实接口**（httptest 全覆盖），分别阻塞在需要国际版账号与用户提供 Cookie。 |
+
+**测试**：8 包全绿（新增 doubao 6 例；qoder 补双 region 断言：nonce 形态 / CN 最小头无设备头 / Intl 降级与完整两形态）。
+
+### 4.1 真实验证（2026-11-29 下午）
 
 **真实链路验证**（提交 `698f1e4`）：
 - 授权：用户浏览器确认 → poll 拿到 30 天 token（`dt-`，到期 2026-12-29）→ userinfo 取 uid。
