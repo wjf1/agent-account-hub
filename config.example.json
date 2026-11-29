@@ -10,13 +10,6 @@
     "catchup_gap_min": 10,
     "catchup_rounds": 6
   },
-  "email": {
-    "enabled": false,
-    "host": "smtp.qq.com:465",
-    "user": "",
-    "pass": "",
-    "to": ""
-  },
   "workbuddy": {
     "base_url": "http://127.0.0.1:7863",
     "api_key": "",
@@ -26,6 +19,25 @@
     "enabled": false,
     "url": "",
     "secret": "",
-    "only_alert": true
-  }
+    "format": "json",
+    "only_alert": true,
+    "credit_thresholds": {},
+    "email": {
+      "enabled": false,
+      "host": "smtp.qq.com:465",
+      "user": "",
+      "pass": "",
+      "to": ""
+    }
+  },
+  "crons": [
+    {
+      "name": "夜间保活",
+      "expr": "30 3 * * *",
+      "kind": "keepalive",
+      "platform": "",
+      "group": "",
+      "enabled": false
+    }
+  ]
 }

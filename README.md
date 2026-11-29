@@ -109,6 +109,13 @@ cp config.example.json config.json
 | `workbuddy.base_url` | `http://127.0.0.1:7863` | wb2api 地址 |
 | `workbuddy.api_key` | 空 | 与 wb2api `config.json` 的 `api_key` 一致 |
 | `workbuddy.sync_enabled` | `true` | 启动时自动从 wb2api 同步账号 |
+| `webhook.enabled` / `url` / `secret` / `format` | 空 | 通知渠道：`format` 支持 `json` / `dingtalk` / `feishu` / `telegram` |
+| `webhook.only_alert` | `true` | 只推异常；`false` 时每次任务完成都推 |
+| `webhook.credit_thresholds` | `{}` | 各平台积分最低阈值，如 `{"workbuddy": 500}`；低于阈值告警（每账号每日一次） |
+| `webhook.email` | 关 | SMTP 邮件通道：`host`（如 `smtp.qq.com:465`）/ `user` / `pass` / `to`（逗号分隔） |
+| `scheduler.crons` | `[]` | cron 定时任务：`{name, expr, kind, platform, group, enabled}`，5 字段表达式（东八区） |
+| `doubao.enabled` / `checkin_enabled` | `true` / `false` | 豆包适配器注册 / 签到显式开关（工作版无签到） |
+| `custom_services` | `[]` | 自定义 HTTP 签到服务：`{name, url, method, auth_style, headers, body, success_keyword, fail_keywords, credits_path}` |
 
 ## API
 

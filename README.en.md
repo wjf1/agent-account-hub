@@ -45,6 +45,23 @@ cp config.example.json config.json   # fill in wb2api api_key
 # Panel: http://127.0.0.1:7870/
 ```
 
+## Configuration
+
+Copy `config.example.json` to `config.json`. Key fields:
+
+| Field | Default | Notes |
+|---|---|---|
+| `listen` | `127.0.0.1:7870` | Keep loopback; non-loopback requires `panel_key` |
+| `data_dir` | `data` | Use forward slashes in JSON on Windows |
+| `workbuddy.base_url` / `api_key` | `http://127.0.0.1:7863` | wb2api address and its `api_key` |
+| `webhook.enabled` / `url` / `secret` / `format` | empty | Notification channel; `format`: `json` / `dingtalk` / `feishu` / `telegram` |
+| `webhook.only_alert` | `true` | Alert-only; `false` pushes every task result |
+| `webhook.credit_thresholds` | `{}` | Per-platform credit minimum, e.g. `{"workbuddy": 500}`; alert once per account per day |
+| `webhook.email` | off | SMTP channel: `host` (e.g. `smtp.qq.com:465`) / `user` / `pass` / `to` (comma-separated) |
+| `scheduler.crons` | `[]` | Cron jobs: `{name, expr, kind, platform, group, enabled}`, 5-field expressions (UTC+8) |
+| `doubao.enabled` / `checkin_enabled` | `true` / `false` | Doubao adapter registration / explicit check-in opt-in |
+| `custom_services` | `[]` | Custom HTTP check-in services: `{name, url, method, auth_style, headers, body, success_keyword, fail_keywords, credits_path}` |
+
 Add a Qoder account from the panel ("添加账号" → device flow), or via CLI:
 
 ```bash
