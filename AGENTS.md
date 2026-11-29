@@ -40,6 +40,7 @@ internal/panel/       Web 面板（JSON API + go:embed 前端 + 环形日志）
 - **原子写**：所有落盘走 `writeFileAtomic`（临时文件 + rename），禁止直接 `os.WriteFile` 覆盖已有数据文件。
 - **前端**：原生 JS 单文件，无依赖、无构建链；`index.html` 的 `id` 全局唯一（`TestIndexHTMLUniqueIDs` 门禁）；不得有内联事件（CSP）。
 - **长文件拆分**：单次写入超过 ~250 行的文件容易被截断损坏，新文件按职责拆成多个 ≤200 行的文件。
+- **禁止在 bash 内联脚本里写反引号或 `$()`**：`node -e "..."` 双引号串里的反引号会被 bash 当命令替换执行、`$()` 被当参数展开——内容被静默吃空（本仓库已因此损坏过 app.js、server.go、config.go、CHANGELOG.md、提交信息共 5 处，其中几处当场没发现）。**凡是内容含反引号、`$(`、`'f'` 字面量的补丁一律写成 `scripts/*.cjs` 文件再 `node` 执行，用完删除**；提交信息同理——含反引号的 commit message 先写进文件再 `git commit -F`。改完必须 `node --check`（JS）/ `go build`（Go）/ 读回文件确认内容完整。
 - **后台启动必须用绝对路径**：Bash 工具的 cwd 在命令间重置，`./aah.exe` 相对路径会找不到文件；`config.json` 的 `data_dir` 已固定为绝对路径 `F:/AI/agent-account-hub/data`，任何启动方式都不会再漂移。
 
 ## 测试要求

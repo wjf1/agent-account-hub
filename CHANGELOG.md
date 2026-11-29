@@ -5,10 +5,10 @@
 ## [Unreleased]
 
 ### 修复
--  的  段误放顶层（schema 要求 ）——照抄示例邮件永远不生效；补回缺失的  段与  /  字段。
+- `config.example.json` 的 `email` 段误放顶层（schema 要求 `webhook.email`）——照抄示例邮件永远不生效；补回缺失的 `crons` 段与 `webhook.format` / `credit_thresholds` 字段。
 
 ### 文档
-- README 双语配置表补齐  /  /  /  说明（英文版新增 Configuration 节）。
+- README 双语配置表补齐 `webhook.*` / `scheduler.crons` / `doubao.*` / `custom_services` 说明（英文版新增 Configuration 节）。
 
 ## [0.2.2] - 2026-11-29
 ## [0.2.1] - 2026-11-29

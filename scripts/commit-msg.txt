@@ -1,0 +1,6 @@
+fix: CHANGELOG 条目被 bash 反引号替换吃空，读回补全；AGENTS 补硬约束
+
+- 上一提交 f45903d 的 CHANGELOG [Unreleased] 条目在 bash 内联 node -e 中被
+  反引号命令替换吃空，内容残缺；本次读回后用 Edit 补全
+- AGENTS.md 新增硬约束：含反引号 / $( / 字符字面量的补丁必须写脚本文件执行，
+  commit message 含反引号时走 git commit -F
