@@ -224,6 +224,7 @@ func (s *Server) customLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Service    string `json:"service"`
 		Credential string `json:"credential"`
+		TOTPSecret string `json:"totp_secret"`
 	}
 	b, err := io.ReadAll(io.LimitReader(r.Body, 32<<10))
 	if err != nil || json.Unmarshal(b, &body) != nil {
@@ -237,7 +238,7 @@ func (s *Server) customLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	cp := p.(*custom.Provider)
 	cred, lerr := cp.Login(r.Context(), "service", map[string]string{
-		"service": body.Service, "credential": body.Credential,
+		"service": body.Service, "credential": body.Credential, "totp_secret": body.TOTPSecret,
 	}, nil)
 	if lerr != nil {
 		errJSON(w, http.StatusBadRequest, lerr.Error())

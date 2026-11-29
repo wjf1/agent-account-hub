@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"context"
 	"github.com/wjf1/agent-account-hub/internal/core"
 	"github.com/wjf1/agent-account-hub/internal/version"
 )
@@ -143,7 +144,11 @@ func (s *Server) runTask(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "不支持的任务类型")
 		return
 	}
-	res, err := s.h.Scheduler().RunNow(r.Context(), acc, kind)
+	// 手动触发的任务用独立生命周期：续期类操作中途断开连接不应取消上游调用
+	//（qoder RT 是一次性消费的，取消等于烧凭据）。
+	taskCtx, taskCancel := context.WithCancel(context.Background())
+	defer taskCancel()
+	res, err := s.h.Scheduler().RunNow(taskCtx, acc, kind)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 		return

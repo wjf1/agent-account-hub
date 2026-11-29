@@ -32,7 +32,8 @@ func New(h *hub.Hub, panelKey, listen, cfgPath string) *Server {
 	s := &Server{h: h, key: panelKey, logBuf: newRingLog(500), cfgPath: cfgPath}
 	_, port, _ := net.SplitHostPort(listen)
 	host, _, _ := net.SplitHostPort(listen)
-	if host == "" || host == "127.0.0.1" || host == "localhost" || host == "::1" {
+	// 空 host（":7870"）等价绑定所有接口，必须按非回环处理，否则全网卡免鉴权。
+	if host == "127.0.0.1" || host == "localhost" || host == "::1" {
 		s.loopOnly = true
 	}
 	_ = port

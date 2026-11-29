@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -174,6 +175,7 @@ func (h *Hub) SyncWorkBuddy(ctx context.Context) (int, error) {
 		id := store.MakeID(acc.Platform, acc.Region, acc.AccountID)
 		if old, ok := h.st.Get(id); ok {
 			acc.Label = old.Label
+			acc.Group = old.Group
 			acc.Enabled = byUID[c.AccountID] && old.Enabled
 			acc.LastResult = old.LastResult
 			acc.LastBalance = old.LastBalance
@@ -206,6 +208,11 @@ func (h *Hub) RunTask(ctx context.Context, acc *store.Account, kind core.TaskKin
 	if !ok {
 		return nil, fmt.Errorf("hub: 未注册的平台 %s", acc.Platform)
 	}
+	// Provider 收到的是凭据副本（Secret 深拷贝），允许原地修改；
+	// 尾部 diff 检测修改后显式落盘（doubao 保活回写 Cookie 的场景）。
+	workingCred := *acc.Credential
+	workingCred.Secret = maps.Clone(acc.Credential.Secret)
+	acc.Credential = &workingCred
 	// 凭据将到期时先续期。
 	if acc.Credential != nil && acc.Credential.NeedsRefresh(time.Now()) {
 		if nc, err := p.Refresh(ctx, acc.Credential); err == nil && nc != nil {
@@ -232,6 +239,15 @@ func (h *Hub) RunTask(ctx context.Context, acc *store.Account, kind core.TaskKin
 	// Webhook：异常即报（配置 only_alert=false 时全量推送）。
 	h.nm.TaskDone(acc.Platform, acc.Label, res)
 	// 签到 / 余额任务完成后顺手刷一次余额快照。
+	if !maps.Equal(workingCred.Secret, acc.Credential.Secret) {
+		nc := *acc.Credential
+		nc.Secret = workingCred.Secret
+		if err := h.st.UpdateCredential(acc.ID, &nc); err != nil {
+			h.log.Warn("凭据变更落盘失败", "account", acc.ID, "err", err)
+		} else {
+			acc.Credential = &nc
+		}
+	}
 	if kind == core.TaskCheckin || kind == core.TaskBalance {
 		if b, berr := p.Balance(ctx, acc.Credential); berr == nil && b != nil {
 			_ = h.st.RecordBalance(acc.ID, *b, time.Now())

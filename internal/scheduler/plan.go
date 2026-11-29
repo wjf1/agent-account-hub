@@ -71,6 +71,15 @@ func (s *Scheduler) maybeCheckinMulti(ctx context.Context, acc *store.Account, n
 			continue
 		}
 		key := acc.ID + "|" + day + "|" + strconv.Itoa(i)
+		if terminalOKOrBlocked(acc) {
+			// 已达终态：当日剩余 slot 全部标记消费，不再向上游发请求。
+			s.mu.Lock()
+			for j := i; j < len(s.cfg.EffectiveTimes()); j++ {
+				s.consumed[acc.ID+"|"+day+"|"+strconv.Itoa(j)] = true
+			}
+			s.mu.Unlock()
+			return false
+		}
 		s.mu.Lock()
 		done := s.consumed[key]
 		s.mu.Unlock()
@@ -168,8 +177,13 @@ func (s *Scheduler) maybeBalance(ctx context.Context, acc *store.Account, now ti
 	s.mu.Lock()
 	last, seen := s.lastBalance[acc.ID]
 	s.mu.Unlock()
-	if seen && now.Sub(last) < time.Duration(s.cfg.BalanceIntervalMin)*time.Minute {
-		return
+	if seen {
+		if s.cfg.BalanceIntervalMin <= 0 {
+			return // 0 = 每日只刷一次（BalanceAt 之后的第一个 tick 已消费）
+		}
+		if now.Sub(last) < time.Duration(s.cfg.BalanceIntervalMin)*time.Minute {
+			return
+		}
 	}
 	s.mu.Lock()
 	s.lastBalance[acc.ID] = now

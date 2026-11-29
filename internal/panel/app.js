@@ -100,9 +100,9 @@
     var html = '';
     list.forEach(function (a) {
       var pct = 0;
-      if (a.last_balance && a.last_balance.detail && a.last_balance.detail.total > 0) {
-        pct = Math.min(100, Math.round(a.credits / a.last_balance.detail.total * 100));
-      }
+      var denom = a.last_balance && a.last_balance.detail && a.last_balance.detail.total > 0
+        ? a.last_balance.detail.total : a.credits;
+      if (denom > 0) pct = Math.min(100, Math.round(a.credits / denom * 100));
       html += '<tr data-id="' + esc(a.id) + '">' +
         '<td>' + platformTag(a.platform) + '</td>' +
         '<td title="' + esc(a.account_id) + '">' + esc(a.label || a.account_id) + '</td>' +
@@ -141,13 +141,14 @@
     $('schedTag').textContent = j.scheduler ? '调度中' : '调度器已停';
     $('schedTag').style.color = j.scheduler ? 'var(--ok)' : 'var(--bad)';
     var sel = $('fPlatform');
-    if (sel.options.length === 1) {
-      (j.platforms || []).forEach(function (p) {
+    (j.platforms || []).forEach(function (p) {
+      var exists = Array.prototype.some.call(sel.options, function (o) { return o.value === p.id; });
+      if (!exists) {
         var o = document.createElement('option');
         o.value = p.id; o.textContent = p.id;
         sel.appendChild(o);
-      });
-    }
+      }
+    });
   }
 
   function renderLogs(j) {
@@ -161,12 +162,13 @@
   }
 
   function loadAll() {
-    api('GET', '/api/overview').then(function (r) { renderOverview(r.json); });
+    var fail = function (e) { console.warn('刷新失败', e.message); };
+    api('GET', '/api/overview').then(function (r) { renderOverview(r.json); }).catch(fail);
     api('GET', '/api/accounts').then(function (r) {
       state.accounts = r.json.accounts || [];
       renderAccounts();
-    });
-    api('GET', '/api/logs').then(function (r) { renderLogs(r.json); });
+    }).catch(fail);
+    api('GET', '/api/logs').then(function (r) { renderLogs(r.json); }).catch(fail);
   }
 
   function doAction(act, id) {
@@ -220,14 +222,16 @@
   var histLoaded = false;
   function showHistory() {
     $('histVeil').classList.add('show');
-    if (!histLoaded) {
+    {
       var sel = $('histAccount');
+      var prev = sel.value;
+      sel.innerHTML = '<option value="">全部账号</option>';
       state.accounts.forEach(function (a) {
         var o = document.createElement('option');
         o.value = a.id; o.textContent = a.label || a.account_id;
         sel.appendChild(o);
       });
-      histLoaded = true;
+      sel.value = prev;
     }
     loadHistory();
     loadStats();
@@ -264,6 +268,20 @@
     }).catch(function (e) { $('histBox').textContent = e.message; });
   }
   $('btnHistory').addEventListener('click', showHistory);
+  $('btnExport').addEventListener('click', function () {
+    var days = $('histVeil').classList.contains('show') ? $('histDays').value : 30;
+    fetch('/api/export/history.csv?days=' + days, { headers: headers() }).then(function (r) {
+      if (!r.ok) throw new Error('导出失败 HTTP ' + r.status);
+      return r.blob();
+    }).then(function (blob) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'history-' + days + 'd.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }).catch(function (e) { toast(e.message); });
+  });
   $('histClose').addEventListener('click', function () { $('histVeil').classList.remove('show'); });
   $('histDays').addEventListener('change', function () { loadHistory(); loadStats(); });
   $('histKind').addEventListener('change', loadHistory);
@@ -285,7 +303,10 @@
     // 构成堆叠条：plan / gift / 其它（expiring 在 detail 里的标出来）。
     var bars = rows.map(function (a) {
       var d = (a.last_balance && a.last_balance.detail) || {};
-      var plan = d.plan || 0, gift = d.gift || 0, other = Math.max(0, a.credits - plan - gift);
+      var hasComposition = d.plan !== undefined || d.gift !== undefined;
+      var plan = hasComposition ? (d.plan || 0) : 0;
+      var gift = hasComposition ? (d.gift || 0) : 0;
+      var other = hasComposition ? Math.max(0, a.credits - plan - gift) : a.credits;
       var total = Math.max(a.credits, 1);
       function seg(v, cls) {
         var w = Math.round(v / total * 100);
@@ -295,7 +316,7 @@
         '<div class="cstack">' + seg(plan, 'seg-plan') + seg(gift, 'seg-gift') + seg(other, 'seg-other') + '</div>' +
         '<span class="cnum">' + fmtNum(a.credits) + '</span></div>';
     }).join('');
-    box.innerHTML = '<div class="legend"><span class="seg seg-plan"></span>套餐 <span class="seg seg-gift"></span>赠送 <span class="seg seg-other"></span>其它</div>' + bars;
+    box.innerHTML = '<div class="legend"><span class="seg seg-plan"></span>套餐 <span class="seg seg-gift"></span>赠送 <span class="seg seg-other"></span>其它/无构成</div>' + bars;
     // 到期日历：按最早到期排序，未来 60 天内的列出。
     var cal = rows.filter(function (a) { return a.expires_at; })
       .sort(function (x, y) { return new Date(x.expires_at) - new Date(y.expires_at); });
@@ -305,14 +326,14 @@
     }
     $('creditCal').innerHTML = '<div class="add-hint">积分到期（未来 60 天）：</div>' + cal.map(function (a) {
       var days = Math.ceil((new Date(a.expires_at) - Date.now()) / 86400000);
-      if (days > 60) return '';
+      if (isNaN(days) || days > 60) return '';
       var cls = days <= 7 ? 'res-bad' : days <= 14 ? 'res-warn' : 'res-mute';
       return '<div class="crow"><span class="clabel">' + esc(a.label || a.account_id) + '</span>' +
         '<span class="' + cls + '">' + esc(fmtTime(a.expires_at)) + '（' + days + ' 天）</span></div>';
     }).join('') || '<div class="add-hint">未来 60 天内无到期。</div>';
   }
   $('btnCredits').addEventListener('click', showCredits);
-  $('creditsClose').addEventListener('click', function () { $('creditsVeil').classList.remove('show'); $('histVeil').classList.remove('show'); });
+  $('creditsClose').addEventListener('click', function () { $('creditsVeil').classList.remove('show'); });
 
   $('accBody').addEventListener('click', function (ev) {
     var b = ev.target.closest('button[data-act]');
@@ -361,8 +382,15 @@
         $('batchFill').style.width = pct + '%';
         $('batchText').textContent = (b.kind === 'checkin' ? '全部签到' : '全部余额') +
           '：' + b.done + '/' + b.total + (b.running ? '（当前：' + currentItem(b) + '）' : '（已完成）');
-        if (b.running) { pollBatch(); return; }
+        var busy = b.running;
+        $('btnCheckinAll').disabled = busy;
+        $('btnBalanceAll').disabled = busy;
+        if (busy) { pollBatch(); return; }
+        $('btnCheckinAll').disabled = false;
+        $('btnBalanceAll').disabled = false;
         $('batchText').textContent += '，即将刷新列表…';
+        $('btnCheckinAll').disabled = false;
+        $('btnBalanceAll').disabled = false;
         loadAll();
         batchTimer = setTimeout(function () {
           $('batchBar').style.display = 'none';
@@ -393,6 +421,7 @@
   // ---- 添加账号（Qoder 设备授权两段式 / 豆包 Cookie） ----
   var addPollTm = null;
   function addStart() {
+    if (addPollTm) { clearTimeout(addPollTm); addPollTm = null; }
     $('addVeil').classList.add('show');
     var platform = $('addPlatform').value;
     if (platform === 'doubao') {
@@ -408,6 +437,7 @@
     api('POST', '/api/qoder/device/start?region=' + region).then(function (r) {
       var j = r.json;
       if (!j.ok) { $('addBody').textContent = j.error || '发起失败'; return; }
+      if (!/^https:\/\//.test(j.url || '')) { $('addBody').textContent = '授权地址异常，请重试'; return; }
       $('addBody').innerHTML =
         '1. 打开授权页（用已登录 Qoder ' + (region === 'global' ? '国际版' : '中国版') + ' 的浏览器）并确认：<a class="link" target="_blank" rel="noopener" href="' + esc(j.url) + '">' + esc(j.url) + '</a>' +
         '2. 确认后本页自动完成入池：<span class="spin"></span>等待授权确认…';
@@ -447,7 +477,7 @@
       '<select id="addCustomSvc" style="width:100%;margin:6px 0"><option value="">加载中…</option></select>' +
       '<textarea id="addCustomCred" placeholder="凭据（Bearer token 或 Cookie 串，按服务的 auth_style 注入）" style="width:100%;min-height:80px"></textarea>' +
       '<div class="add-hint">可选：TOTP secret（Base32，服务开启两步验证时填，签到自动生成动态码 {{totp}}）</div>' +
-      '<input id="addCustomTotp" placeholder="JBSWY3DPEHPK3PXP（可留空）" style="width:100%;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:12px var(--mono)">'
+      '<input id="addCustomTotp" placeholder="JBSWY3DPEHPK3PXP（可留空）" style="width:100%;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:12px var(--mono)">' +
       '<button id="addCustomSubmit">校验并入池</button><div id="addCustomState" class="state"></div>';
     api('GET', '/api/custom/services').then(function (r) {
       var sel = document.getElementById('addCustomSvc');
@@ -547,7 +577,7 @@
     }).join(' ');
     var dots = pts.map(function (p, i) {
       return '<circle cx="' + px(xs[i]).toFixed(1) + '" cy="' + py(p.total).toFixed(1) + '" r="2.5" fill="var(--brand)"><title>' +
-        esc(fmtTime(p.at)) + ' · ' + p.total + '</title></circle>';
+        esc(fmtTime(p.at)) + ' · ' + esc(p.total) + '</title></circle>';
     }).join('');
     var yTicks = '';
     for (var i = 0; i <= 2; i++) {

@@ -36,7 +36,11 @@ func (s *Server) batchStart(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "没有可执行任务的账号")
 		return
 	}
-	seq, total, ok := s.h.StartBatchFiltered(body.Kind, ids, hub.BatchOpts{Platform: body.Platform, Group: body.Group})
+	seq, total, ok, err := s.h.StartBatchFiltered(body.Kind, ids, hub.BatchOpts{Platform: body.Platform, Group: body.Group})
+	if err != nil {
+		errJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if !ok {
 		errJSON(w, http.StatusConflict, "已有批量任务在执行")
 		return

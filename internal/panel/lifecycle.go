@@ -52,13 +52,13 @@ func (s *Server) setLabel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// trimLabel 截断超长备注（防御性）。
+// trimLabel 截断超长备注（防御性）；按 rune 截断避免中文被截成非法 UTF-8。
 func trimLabel(s string) string {
-	b := []byte(s)
-	if len(b) > 60 {
-		b = b[:60]
+	runes := []rune(s)
+	if len(runes) > 30 {
+		runes = runes[:30]
 	}
-	return string(b)
+	return strings.TrimSpace(string(runes))
 }
 
 var _ = core.TaskCheckin

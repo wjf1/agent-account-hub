@@ -44,8 +44,8 @@ func (p *Provider) Run(ctx context.Context, cred *provider.Credential, task core
 	if res == nil {
 		return &core.TaskResult{Kind: core.TaskBalance, Status: core.StatusUnknown, Message: "空回执", At: time.Now()}, nil
 	}
-	// 保活回写的 Cookie 落回 Secret（凭据更新由 Hub 的 UpdateCredential 语义处理——
-	// 这里直接改 Secret 并标记；Hub 在 RunTask 后无需感知）。
+	// 保活回写的 Cookie 写在传入的凭据副本上（hub.RunTask 已深拷贝隔离），
+	// 由 hub 尾部 diff 检测后显式落盘。
 	if view.cookieNew != "" && cred.Secret != nil {
 		cred.Secret[secCookie] = view.cookieNew
 		cred.Secret[secRenewed] = time.Now().Format(time.RFC3339)

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -50,16 +51,16 @@ type BatchOpts struct {
 
 // StartBatch 启动一批任务；已有批次在跑时返回 false。
 // 批量生命周期独立于 HTTP 请求（后台 goroutine 用 Background），停止只经 StopBatch。
-func (h *Hub) StartBatch(kind string, ids []string) (int, int, bool) {
+func (h *Hub) StartBatch(kind string, ids []string) (int, int, bool, error) {
 	return h.StartBatchFiltered(kind, ids, BatchOpts{})
 }
 
 // StartBatchFiltered 按平台/分组过滤后启动（ids 是候选全集）。
-func (h *Hub) StartBatchFiltered(kind string, ids []string, opts BatchOpts) (int, int, bool) {
+func (h *Hub) StartBatchFiltered(kind string, ids []string, opts BatchOpts) (int, int, bool, error) {
 	h.batch.mu.Lock()
 	if h.batch.cur != nil && h.batch.cur.Running {
 		h.batch.mu.Unlock()
-		return 0, 0, false
+		return 0, 0, false, nil
 	}
 	h.batch.seq++
 	items := make([]batchItem, 0, len(ids))
@@ -86,9 +87,19 @@ func (h *Hub) StartBatchFiltered(kind string, ids []string, opts BatchOpts) (int
 	seq := h.batch.seq
 	h.batch.mu.Unlock()
 
+	if len(items) == 0 {
+		h.batch.mu.Lock()
+		h.batch.cur = nil
+		h.batch.seq--
+		h.batch.mu.Unlock()
+		return 0, 0, false, errEmptyBatch
+	}
 	go h.runBatch(context.Background(), kind, st, stop)
-	return seq, len(items), true
+	return seq, len(items), true, nil
 }
+
+// errEmptyBatch 表示过滤后没有可执行的账号。
+var errEmptyBatch = fmt.Errorf("所选范围内没有可执行任务的账号")
 
 // runBatch 串行执行批次（账号间最小间隔 3s，风控红线）。
 func (h *Hub) runBatch(ctx context.Context, kind string, st *batchState, stop chan struct{}) {
