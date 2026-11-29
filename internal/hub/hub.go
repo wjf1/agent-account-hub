@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/wjf1/agent-account-hub/internal/core"
+	"github.com/wjf1/agent-account-hub/internal/notify"
 	"github.com/wjf1/agent-account-hub/internal/provider"
 	"github.com/wjf1/agent-account-hub/internal/providers/qoder"
 	"github.com/wjf1/agent-account-hub/internal/providers/workbuddy"
@@ -22,6 +23,7 @@ type Hub struct {
 	sched *scheduler.Scheduler
 	log   *slog.Logger
 	wb    *workbuddy.Provider
+	nm    *notify.Notifier
 }
 
 // New 装配 Hub：打开存储、注册 Provider、创建调度器（不启动）。
@@ -35,7 +37,7 @@ func New(cfg Config, log *slog.Logger) (*Hub, error) {
 	reg.Register(wb)
 	qp := qoder.New("")
 	reg.Register(qp)
-	h := &Hub{cfg: cfg, reg: reg, st: st, log: log, wb: wb}
+	h := &Hub{cfg: cfg, reg: reg, st: st, log: log, wb: wb, nm: notify.New(cfg.Webhook, log)}
 	qp.SetSaver(qoderSaver{h: h})
 	h.sched = scheduler.New(cfg.Scheduler, reg, st, h, log)
 	return h, nil
@@ -157,6 +159,8 @@ func (h *Hub) RunTask(ctx context.Context, acc *store.Account, kind core.TaskKin
 	if err := h.st.RecordResult(acc.ID, *res); err != nil {
 		h.log.Warn("落盘任务结果失败", "account", acc.ID, "err", err)
 	}
+	// Webhook：异常即报（配置 only_alert=false 时全量推送）。
+	h.nm.TaskDone(acc.Platform, acc.Label, res)
 	// 签到 / 余额任务完成后顺手刷一次余额快照。
 	if kind == core.TaskCheckin || kind == core.TaskBalance {
 		if b, berr := p.Balance(ctx, acc.Credential); berr == nil && b != nil {

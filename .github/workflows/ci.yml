@@ -22,6 +22,7 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Gofmt
+        shell: bash
         run: |
           out=$(gofmt -l .)
           if [ -n "$out" ]; then echo "$out"; exit 1; fi

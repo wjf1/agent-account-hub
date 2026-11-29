@@ -14,5 +14,11 @@
     "base_url": "http://127.0.0.1:7863",
     "api_key": "",
     "sync_enabled": true
+  },
+  "webhook": {
+    "enabled": false,
+    "url": "",
+    "secret": "",
+    "only_alert": true
   }
 }

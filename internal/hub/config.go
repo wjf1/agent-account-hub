@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/wjf1/agent-account-hub/internal/notify"
 	"github.com/wjf1/agent-account-hub/internal/scheduler"
 )
 
@@ -26,7 +27,7 @@ type Config struct {
 	PanelKey  string           `json:"panel_key"` // 面板 API Key；为空则只允许回环访问
 	Scheduler scheduler.Config `json:"scheduler"`
 	WorkBuddy WorkBuddyConfig  `json:"workbuddy"`
-	Extra     map[string]any   `json:"-"`
+	Webhook   notify.Config    `json:"webhook"`
 }
 
 // DefaultConfig 返回默认配置。

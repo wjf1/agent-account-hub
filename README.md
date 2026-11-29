@@ -1,4 +1,4 @@
-English | [简体中文](README.md)
+[English](README.en.md) | 简体中文
 
 # agent-account-hub · 多平台 AI 编程工具账号池网关
 
@@ -7,6 +7,8 @@ English | [简体中文](README.md)
 ![版本](https://img.shields.io/badge/version-0.1.0-blue) ![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8) ![License](https://img.shields.io/badge/License-MIT-green)
 
 多平台账号池网关 · 统一签到 / 积分 / 保活 · 单二进制 · Web 面板
+
+![面板截图](docs/panel.png)
 
 ## 目录
 

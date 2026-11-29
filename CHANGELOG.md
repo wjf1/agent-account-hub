@@ -5,12 +5,21 @@
 ## [Unreleased]
 
 ### 新增
+- **Webhook 通知**：任务完成推送（默认 `only_alert` 只报异常：session_dead / blocked / rate_limited / unknown）；通用 JSON POST + `X-Notify-Secret` 头；异步发送、失败仅记日志，绝不阻塞签到主流程。
+- **部署脚本**：`start.cmd`（纯 ASCII，避开中文 .ps1 编码坑）。
+- **README 双语与截图**：中文主版插入面板实拍图，新增英文版 `README.en.md`，首行管道互链。
+
+### 修复
+- **CI windows 矩阵 Gofmt 步骤失败**：GitHub Windows runner 默认 shell 是 pwsh，bash 语法解析失败——步骤显式指定 `shell: bash`（gofmt 本身无问题）。
+- notify 测试并发推送顺序断言改为按集合。
+
+### 新增（前次）
 - **面板「添加账号」入口（P2）**：右上角「添加账号」→ 设备授权两段式（`POST /api/qoder/device/start` 返回授权链接 + `GET /api/qoder/device/poll` 轮询），确认后自动入池刷新列表；弹窗支持 Esc / ✕ 关闭，授权会话 10 分钟自动过期。
 - **积分趋势弹窗（P2）**：账号行新增「趋势」按钮，`GET /api/accounts/{id}/snapshots` 返回快照序列，面板自绘 SVG 折线（悬停 tooltip、空态提示）；快照随每次余额刷新自动积累。
 - **CI workflow（P2）**：`ubuntu + windows` 双矩阵跑 build / vet / gofmt 门禁 / 全量测试，另有独立 govulncheck 任务；Go 版本跟随 `go.mod` 的 toolchain。
 - **qoder 非阻塞设备流**：`StartDevice / PollDevice` 两段式方法，供面板与后续集成使用（与阻塞式 `Login(kind="device")` 并存）。
 
-### 新增（前次）
+### 新增（更早）
 - **`cmd/addqoder` 入池工具**：`-config` 设备授权流（打印授权 URL → 浏览器确认 → 自动轮询入池 → 额度回读验证）、`-pat`、`-token/-refresh`（手动贴 token）三种方式。
 - **Qoder `manual` 登录方式**：浏览器 F12 抓的 `dt-` token 直接入池（可选 `-refresh`，过期默认 30 天）。
 - **真实环境验证（2026-11-29）**：PKCE 设备授权流全链路打通——授权确认 → poll 拿 30 天 token → userinfo 取 uid → quota/usage 额度回读 → campaigns 签到查询；多平台同池实测 14 账号（13 WorkBuddy + 1 Qoder）面板展示与行内操作正常（真实点击走查 + 祖先链断言）。
