@@ -1,6 +1,7 @@
-fix: CHANGELOG 条目被 bash 反引号替换吃空，读回补全；AGENTS 补硬约束
+docs: 重建 CHANGELOG 版本段（0.2.2 空段 / 0.2.1 缺标题 / 重复 Unreleased）
 
-- 上一提交 f45903d 的 CHANGELOG [Unreleased] 条目在 bash 内联 node -e 中被
-  反引号命令替换吃空，内容残缺；本次读回后用 Edit 补全
-- AGENTS.md 新增硬约束：含反引号 / $( / 字符字面量的补丁必须写脚本文件执行，
-  commit message 含反引号时走 git commit -F
+- 多轮版本化脚本累积导致结构错乱：[0.2.2] 为空段、其内容与 [0.2.1] 混在一起、
+  中间夹一个多余的 [Unreleased] 副本
+- 按 git tag 真实边界重排：[0.2.2] = cron 编排 + TOTP + 全面审查修复；
+  [0.2.1] = 历史统计 / 阈值告警 / 邮件通道 / 分组 / 版本展示
+- 自检：五个版本段顺序正确、五个对比链接齐全
