@@ -40,6 +40,14 @@ GitHub 上「多平台签到」要么是桌面切号器（Rust/Tauri，MIT 或�
 - ✅ **统一结果语义**：七态（`success / already / blocked / rate_limited / pending / session_dead / unknown`），面板只认这七种。
 - ✅ **调度器**：每日首轮 + 每账号稳定随机抖动；窗口补拉（只处理未签账号）；余额定时刷新；单账号任务串行。
 - ✅ **WorkBuddy 接入**：代理模式，从 wb2api 只读同步账号，签到 / 余额 / 保活透传。
+- ✅ **Qoder 接入（中国版 + 国际版）**：PKCE 设备授权流 / PAT / 手动贴 token；campaign 签到（东八区 10:00 轮次）；refresh token 严格轮换；额度归一；Intl 官方 runtime-info 真指纹。
+- ✅ **豆包接入**：本机 Cookie 自动导入（豆包客户端 / Chrome / Edge / Brave）+ 手动粘贴；额度百分比巡检；保活滑动续期回写；签到显式开关（工作版无签到）。
+- ✅ **cron 定时任务**：任意时间表（5 字段表达式）对匹配平台 / 分组的账号执行任务，类青龙面板。
+- ✅ **签到/任务历史**：90 天滚动记录，按天数 / 类型 / 账号筛选，成功率统计徽章，CSV 导出。
+- ✅ **额度阈值告警**：各平台最低分阈值，低于阈值触发通知（每账号每日一次）。
+- ✅ **通知多渠道**：webhook（原样 JSON）/ 钉钉 / 飞书 / Telegram / SMTP 邮件，异常即报 + 阈值告警。
+- ✅ **自定义平台适配器**：config 里定义任意 HTTP 签到服务（占位符 / 成功关键字 / 积分字段路径），面板贴凭据即接入。
+- ✅ **config 在线编辑**：面板 JSON 编辑，热生效字段即时应用，需重启字段明确提示。
 - ✅ **Web 面板**：KPI 总览、账号池表（平台筛选 / 状态 / 积分条 / 行内操作）、全部签到、同步、环形日志。
 - ✅ **凭据加密**：AES-256-GCM 密封落盘，原子写，密钥不入库。
 - ✅ **零依赖**：纯 Go 标准库，单二进制，前端 go:embed。
@@ -114,6 +122,15 @@ cp config.example.json config.json
 | POST | `/api/accounts/{id}/run/{checkin\|balance\|keepalive}` | 手动触发任务 |
 | POST | `/api/accounts/{id}/enable` / `disable` | 启用 / 停用 |
 | POST | `/api/sync` | 从 wb2api 同步账号 |
+| GET | `/api/stats?days=7` | 按平台×类型的成功率统计 |
+| GET | `/api/history?days=7&account=&kind=` | 历史 / 任务记录（90 天滚动） |
+| GET | `/api/export/history.csv?days=30` | CSV 导出（UTF-8 BOM） |
+| PATCH | `/api/accounts/{id}/label` / `group` | 备注 / 分组编辑 |
+| POST | `/api/accounts/{id}/renew` / `revive` | 强制续期 / 死号复活 |
+| POST | `/api/batch/start` / `stop`，GET `status` | 批量任务队列（支持 platform / group 过滤） |
+| POST | `/api/qoder/device/start?region=` + GET `poll` | 设备授权两段式（面板「添加账号」用） |
+| POST | `/api/doubao/login` / `import-local` | 豆包 Cookie 入池 / 本机自动导入 |
+| GET | `/api/config`，POST `/api/config` | 在线读取 / 编辑（敏感值打码，热生效） |
 | GET | `/api/logs` | 环形日志（最新在前） |
 
 ## 风控红线
@@ -126,9 +143,8 @@ cp config.example.json config.json
 
 ## Roadmap
 
-- **P1** Qoder（中国版 / 国际版）：PKCE 登录、campaign 活动领取、额度、refresh token 轮换续期。
-- **P2** 任务中心（跨平台待办聚合）、积分趋势图、Webhook 通知、账号标签。
-- **P3** 豆包：额度巡检 + 保活（签到可选，风控最严）。
+- 已完成（v0.2.0 起）：Qoder 双区、豆包、历史与统计、阈值告警、多渠道通知、自定义平台、cron 编排、config 在线编辑。
+- **下一步候选**：TOTP 过码（差异化支点 2）、浏览器自动化引擎（HAR 回放兜底）、多用户权限、邮件通道实测。
 
 ## FAQ
 

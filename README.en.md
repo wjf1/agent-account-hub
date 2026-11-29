@@ -60,9 +60,8 @@ go run ./cmd/addqoder -config config.json   # prints an authorization URL
 
 ## Roadmap
 
-- **P1-2** Qoder international edition (real device fingerprint via official `runtime-info`).
-- **P2** Daily digest webhooks, account tags.
-- **P3** Doubao adapter (quota patrol + keep-alive; check-in opt-in — highest ban risk).
+- Shipped (since v0.2.0): Qoder dual region, Doubao, history & stats, threshold alerts, multi-channel notifications, custom platforms, cron scheduling, live config editing.
+- **Next candidates**: TOTP pass-code support (differentiation pivot 2), browser automation fallback (HAR replay), multi-user permissions, email channel field test.
 
 ## Contributing
 
