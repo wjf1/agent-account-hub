@@ -94,7 +94,7 @@ func TestCheckinSuccess(t *testing.T) {
 	f.mu.Unlock()
 
 	p := New(f.srv.URL)
-	res, err := p.cl.doCheckin(context.Background(), "dt-ok", now)
+	res, err := p.clFor(core.RegionCN).doCheckin(context.Background(), realmOf(core.RegionCN), "dt-ok", now)
 	if err != nil {
 		t.Fatalf("doCheckin: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestCheckinAlready(t *testing.T) {
 	f.mu.Unlock()
 
 	p := New(f.srv.URL)
-	res, _ := p.cl.doCheckin(context.Background(), "dt-ok", now)
+	res, _ := p.clFor(core.RegionCN).doCheckin(context.Background(), realmOf(core.RegionCN), "dt-ok", now)
 	if res.Status != core.StatusAlready {
 		t.Errorf("应为 already，得 %s", res.Status)
 	}
@@ -128,7 +128,7 @@ func TestCheckinSamePersonBlocked(t *testing.T) {
 	f.mu.Unlock()
 
 	p := New(f.srv.URL)
-	res, _ := p.cl.doCheckin(context.Background(), "dt-ok", now)
+	res, _ := p.clFor(core.RegionCN).doCheckin(context.Background(), realmOf(core.RegionCN), "dt-ok", now)
 	if res.Status != core.StatusBlocked {
 		t.Errorf("应为 blocked，得 %s (%s)", res.Status, res.Message)
 	}
@@ -137,7 +137,7 @@ func TestCheckinSamePersonBlocked(t *testing.T) {
 func TestCheckinEmptyListPending(t *testing.T) {
 	f := newFake(t)
 	p := New(f.srv.URL)
-	res, _ := p.cl.doCheckin(context.Background(), "dt-ok", time.Date(2026, 11, 29, 9, 0, 0, 0, tzCST))
+	res, _ := p.clFor(core.RegionCN).doCheckin(context.Background(), realmOf(core.RegionCN), "dt-ok", time.Date(2026, 11, 29, 9, 0, 0, 0, tzCST))
 	if res.Status != core.StatusPending {
 		t.Errorf("空列表应为 pending，得 %s", res.Status)
 	}
@@ -257,17 +257,72 @@ func TestLoginPAT(t *testing.T) {
 }
 
 func TestLoginURL(t *testing.T) {
-	pk, err := newPKCE()
+	rc := realmOf(core.RegionCN)
+	pk, err := newPKCE(rc)
 	if err != nil {
 		t.Fatalf("newPKCE: %v", err)
 	}
-	u := pk.loginURL()
-	for _, want := range []string{websiteCN, "challenge_method=S256", clientIDCN, redirectCN} {
+	u := pk.loginURL(rc)
+	for _, want := range []string{websiteCN, "challenge_method=S256", clientIDCN, redirectCN, "machine_id="} {
 		if !strings.Contains(u, want) {
-			t.Errorf("授权 URL 缺少 %s: %s", want, u)
+			t.Errorf("CN 授权 URL 缺少 %s: %s", want, u)
 		}
 	}
 	if len(pk.verifier) != 64 {
 		t.Errorf("verifier 应 64 字符，得 %d", len(pk.verifier))
+	}
+	// CN nonce 应为带横线 uuid4（36 字符）。
+	if len(pk.nonce) != 36 || strings.Count(pk.nonce, "-") != 4 {
+		t.Errorf("CN nonce 应为带横线 uuid4，得 %s", pk.nonce)
+	}
+}
+
+func TestLoginURLIntl(t *testing.T) {
+	rc := realmOf(core.RegionGlobal)
+	pk, err := newPKCE(rc)
+	if err != nil {
+		t.Fatalf("newPKCE: %v", err)
+	}
+	u := pk.loginURL(rc)
+	for _, want := range []string{websiteIntl, clientIDIntl} {
+		if !strings.Contains(u, want) {
+			t.Errorf("Intl 授权 URL 缺少 %s: %s", want, u)
+		}
+	}
+	for _, banned := range []string{"redirect_uri", "machine_id"} {
+		if strings.Contains(u, banned) {
+			t.Errorf("Intl 授权 URL 不应包含 %s: %s", banned, u)
+		}
+	}
+	// Intl nonce 应为 32-hex。
+	if len(pk.nonce) != 32 || strings.Contains(pk.nonce, "-") {
+		t.Errorf("Intl nonce 应为 32-hex，得 %s", pk.nonce)
+	}
+}
+
+func TestCampaignHeadersByRealm(t *testing.T) {
+	// CN：最小头，不得出现设备身份头。
+	cn := campaignHeaders("dt-x", realmOf(core.RegionCN), nil)
+	if cn.Get("cosy-machineid") != "" || cn.Get("cosy-machinetoken") != "" {
+		t.Error("CN 最小头不应包含 cosy-machine*")
+	}
+	if cn.Get("User-Agent") != uaCampaign || cn.Get("cosy-clienttype") != clientType {
+		t.Error("CN 头缺 UA / clienttype")
+	}
+	// Intl：带 os + hostname（无真指纹时的降级形态），UA 同为 Qoder。
+	in := campaignHeaders("dt-x", realmOf(core.RegionGlobal), nil)
+	if in.Get("cosy-machineos") == "" || in.Get("cosy-machinehostname") == "" {
+		t.Error("Intl 降级头缺 os / hostname")
+	}
+	if in.Get("cosy-machinetoken") != "" {
+		t.Error("无真指纹时不应伪造 machinetoken")
+	}
+	// Intl 带真指纹：六头齐全。
+	ident := &deviceIdentity{MachineToken: "tk", MachineType: "ty", MachineCode: "cd"}
+	full := campaignHeaders("dt-x", realmOf(core.RegionGlobal), ident)
+	for _, k := range []string{"cosy-machineid", "cosy-machinetoken", "cosy-machinetype", "cosy-machinecode", "cosy-machinehostname", "cosy-machineos"} {
+		if full.Get(k) == "" {
+			t.Errorf("Intl 完整头缺 %s", k)
+		}
 	}
 }

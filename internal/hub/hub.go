@@ -9,6 +9,7 @@ import (
 	"github.com/wjf1/agent-account-hub/internal/core"
 	"github.com/wjf1/agent-account-hub/internal/notify"
 	"github.com/wjf1/agent-account-hub/internal/provider"
+	"github.com/wjf1/agent-account-hub/internal/providers/doubao"
 	"github.com/wjf1/agent-account-hub/internal/providers/qoder"
 	"github.com/wjf1/agent-account-hub/internal/providers/workbuddy"
 	"github.com/wjf1/agent-account-hub/internal/scheduler"
@@ -38,6 +39,9 @@ func New(cfg Config, log *slog.Logger) (*Hub, error) {
 	qp := qoder.New("")
 	reg.Register(qp)
 	h := &Hub{cfg: cfg, reg: reg, st: st, log: log, wb: wb, nm: notify.New(cfg.Webhook, log)}
+	if cfg.Doubao.Enabled {
+		reg.Register(doubao.New("", cfg.Doubao.CheckinEnabled))
+	}
 	qp.SetSaver(qoderSaver{h: h})
 	h.sched = scheduler.New(cfg.Scheduler, reg, st, h, log)
 	return h, nil

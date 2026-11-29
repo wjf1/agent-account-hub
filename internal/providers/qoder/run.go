@@ -18,11 +18,11 @@ func (p *Provider) Refresh(ctx context.Context, cred *provider.Credential) (*pro
 	lock := p.lockFor(cred.AccountID)
 	lock.Lock()
 	defer lock.Unlock()
-	tr, err := p.cl.refreshTokens(ctx, rt)
+	tr, err := p.clFor(cred.Region).refreshTokens(ctx, realmOf(cred.Region), rt)
 	if err != nil {
 		return nil, err
 	}
-	nc := credFromToken(tr, cred.Secret[secKind])
+	nc := credFromToken(tr, cred.Secret[secKind], cred.Region)
 	nc.AccountID = cred.AccountID
 	nc.Label = cred.Label
 	nc.Device = cred.Device
@@ -68,7 +68,7 @@ func (p *Provider) runCheckin(ctx context.Context, cred *provider.Credential) (*
 		}
 		return nil, err
 	}
-	res, err := p.cl.doCheckin(ctx, c.Secret[secAccess], time.Now())
+	res, err := p.clFor(c.Region).doCheckin(ctx, realmOf(c.Region), c.Secret[secAccess], time.Now())
 	if err != nil {
 		if errors.Is(err, errUnauthorized) {
 			// RT 轮换后重放一次。
@@ -76,7 +76,7 @@ func (p *Provider) runCheckin(ctx context.Context, cred *provider.Credential) (*
 			if rerr != nil {
 				return mkResult(core.StatusSessionDead, "凭据已失效，需重新授权", "401"), nil
 			}
-			return p.cl.doCheckin(ctx, c2.Secret[secAccess], time.Now())
+			return p.clFor(c2.Region).doCheckin(ctx, realmOf(c2.Region), c2.Secret[secAccess], time.Now())
 		}
 		return nil, err
 	}
@@ -89,13 +89,13 @@ func (p *Provider) Balance(ctx context.Context, cred *provider.Credential) (*cor
 	if err != nil {
 		return nil, err
 	}
-	b, err := p.cl.doBalance(ctx, c.Secret[secAccess])
+	b, err := p.clFor(c.Region).doBalance(ctx, realmOf(c.Region), c.Secret[secAccess])
 	if errors.Is(err, errUnauthorized) {
 		c2, rerr := p.ensureFresh(ctx, cred)
 		if rerr != nil {
 			return nil, errSessionDead
 		}
-		return p.cl.doBalance(ctx, c2.Secret[secAccess])
+		return p.clFor(c2.Region).doBalance(ctx, realmOf(c2.Region), c2.Secret[secAccess])
 	}
 	return b, err
 }

@@ -89,9 +89,8 @@ type claimResp struct {
 }
 
 // doCheckin 执行一次签到流程：拉列表 → 分类 → 领取。
-// tokenProvider 用于 401 后续期重放（由 Provider 层注入 refresh 逻辑）。
-func (c *client) doCheckin(ctx context.Context, token string, now time.Time) (*core.TaskResult, error) {
-	list, _, raw, err := c.fetchCampaigns(ctx, token)
+func (c *client) doCheckin(ctx context.Context, rc realmCfg, token string, now time.Time) (*core.TaskResult, error) {
+	list, _, raw, err := c.fetchCampaigns(ctx, rc, token)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +112,7 @@ func (c *client) doCheckin(ctx context.Context, token string, now time.Time) (*c
 	// 通常只有一条每日 Credits 活动；有多条则全领，取第一条的结果做汇总。
 	var last *core.TaskResult
 	for _, cp := range claimable {
-		res := c.claimOne(ctx, token, cp)
+		res := c.claimOne(ctx, rc, token, cp)
 		last = res
 		if res.Status == core.StatusSessionDead {
 			return res, nil
@@ -126,8 +125,8 @@ func (c *client) doCheckin(ctx context.Context, token string, now time.Time) (*c
 // fetchCampaigns 拉取活动列表；空列表重试 2 次（上游偶发返回空）。
 // 同时返回原始响应（meta 用于区分「无活动」与「被 showCampaign 开关过滤」）
 // 与原始字节（供会话死判定）。
-func (c *client) fetchCampaigns(ctx context.Context, token string) ([]campaign, *campaignsResp, []byte, error) {
-	h := campaignHeaders(token)
+func (c *client) fetchCampaigns(ctx context.Context, rc realmCfg, token string) ([]campaign, *campaignsResp, []byte, error) {
+	h := campaignHeaders(token, rc, loadDeviceIdentity(rc.envCode))
 	var out campaignsResp
 	var raw []byte
 	var err error
@@ -176,8 +175,8 @@ func short(s string) string {
 }
 
 // claimOne 领取单个活动并映射结果。
-func (c *client) claimOne(ctx context.Context, token string, cp campaign) *core.TaskResult {
-	h := campaignHeaders(token)
+func (c *client) claimOne(ctx context.Context, rc realmCfg, token string, cp campaign) *core.TaskResult {
+	h := campaignHeaders(token, rc, loadDeviceIdentity(rc.envCode))
 	h.Set("Content-Type", "application/json")
 	var out claimResp
 	code, raw, err := c.do(ctx, http.MethodPost, fmt.Sprintf(pathClaimFmt, cp.CampaignID), h, map[string]any{}, &out)

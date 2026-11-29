@@ -83,13 +83,12 @@ func (t *tokenResp) expiry(kind string) time.Time {
 }
 
 // exchangePAT 用个人令牌（pt-）换 job token（jt-，24h）。
-func (c *client) exchangePAT(ctx context.Context, personal string) (*tokenResp, error) {
+func (c *client) exchangePAT(ctx context.Context, rc realmCfg, personal string) (*tokenResp, error) {
 	if !strings.HasPrefix(personal, "pt-") {
 		return nil, errors.New("qoder: personal_token 必须以 pt- 开头")
 	}
-	h := businessHeaders("")
+	h := businessHeaders("", uaCampaign)
 	h.Set("Content-Type", "application/json")
-	h.Set("User-Agent", uaCampaign) // PAT exchange 用活动平台 UA
 	var out tokenResp
 	_, raw, err := c.do(ctx, http.MethodPost, pathJobExchange, h, map[string]string{"personal_token": personal}, &out)
 	if err != nil {
@@ -108,8 +107,9 @@ type pkce struct {
 	nonce     string
 }
 
-// newPKCE 生成 verifier(64 随机字符) / challenge(S256) / nonce(CN 风格带横线 uuid4)。
-func newPKCE() (*pkce, error) {
+// newPKCE 生成 verifier(64 随机字符) / challenge(S256) / nonce。
+// nonce 形态按区域：CN 带横线 uuid4；Intl 32-hex。
+func newPKCE(rc realmCfg) (*pkce, error) {
 	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 	b := make([]byte, 64)
 	for i := range b {
@@ -122,7 +122,13 @@ func newPKCE() (*pkce, error) {
 	verifier := string(b)
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-	nonce, err := uuid4()
+	var nonce string
+	var err error
+	if rc.nonceHex {
+		nonce, err = randomHex(16)
+	} else {
+		nonce, err = uuid4()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -175,25 +181,26 @@ func hexEncode(b []byte) string {
 }
 
 // loginURL 构造浏览器授权页地址（用户打开并确认）。
-// CN 版带 machine_id 与 redirect_uri；Intl 版两者都不发。
-func (p *pkce) loginURL() string {
+// CN 带 machine_id 与 redirect_uri；Intl 两者都不发。
+func (p *pkce) loginURL(rc realmCfg) string {
+	u := rc.website + "/device/selectAccounts" +
+		"?challenge=" + p.challenge +
+		"&challenge_method=S256" +
+		"&nonce=" + p.nonce +
+		"&client_id=" + rc.clientID
+	if rc.redirect == "" {
+		return u
+	}
 	mid, err := localMachineID()
 	if err != nil || mid == "" {
 		mid, _ = uuid4()
 	}
-	return websiteCN + "/device/selectAccounts" +
-		"?challenge=" + p.challenge +
-		"&challenge_method=S256" +
-		"&nonce=" + p.nonce +
-		"&client_id=" + clientIDCN +
-		"&machine_id=" + mid +
-		"&redirect_uri=" + redirectCN
+	return u + "&machine_id=" + mid + "&redirect_uri=" + rc.redirect
 }
 
 // pollDevice 轮询一次授权结果。404/202 = 用户尚未授权（返回 ok=false）。
 func (c *client) pollDevice(ctx context.Context, p *pkce) (*tokenResp, bool, error) {
-	h := businessHeaders("")
-	h.Set("User-Agent", uaCampaign)
+	h := businessHeaders("", uaCampaign)
 	q := pathDevicePoll + "?nonce=" + p.nonce + "&verifier=" + p.verifier + "&challenge_method=S256"
 	var out tokenResp
 	code, raw, err := c.do(ctx, http.MethodGet, q, h, nil, &out)
@@ -239,15 +246,12 @@ func snippet(b []byte) string {
 
 // refreshTokens 续期：按 RT 前缀选端点（drt- → deviceToken，jrt- → jobToken）。
 // refresh token 严格轮换：调用方必须把返回的新 RT 写回存储。
-func (c *client) refreshTokens(ctx context.Context, refreshToken string) (*tokenResp, error) {
+func (c *client) refreshTokens(ctx context.Context, rc realmCfg, refreshToken string) (*tokenResp, error) {
 	path := pathDeviceRefresh
-	kind := "oauth"
 	if strings.HasPrefix(refreshToken, "jrt-") {
 		path = pathJobRefresh
-		kind = "pat"
 	}
-	_ = kind
-	h := businessHeaders("")
+	h := businessHeaders("", rc.uaBusiness)
 	h.Set("Content-Type", "application/json")
 	var out tokenResp
 	code, raw, err := c.do(ctx, http.MethodPost, path, h, map[string]string{"refresh_token": refreshToken}, &out)

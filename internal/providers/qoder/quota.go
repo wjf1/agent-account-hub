@@ -2,6 +2,7 @@ package qoder
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -29,8 +30,10 @@ type quotaUsage struct {
 }
 
 // doBalance 查询额度并归一成 core.Balance。
-func (c *client) doBalance(ctx context.Context, token string) (*core.Balance, error) {
-	h := businessHeaders(token)
+// Intl 的 /api/v2/quota/usage 不稳定（404/403），非 200 时降级到
+// /api/v1/me/usage（snake_case）；CN 端点稳定直接返回错误。
+func (c *client) doBalance(ctx context.Context, rc realmCfg, token string) (*core.Balance, error) {
+	h := businessHeaders(token, rc.uaBusiness)
 	var out quotaUsage
 	code, raw, err := c.do(ctx, http.MethodGet, pathQuotaUsage, h, nil, &out)
 	if err != nil {
@@ -42,6 +45,42 @@ func (c *client) doBalance(ctx context.Context, token string) (*core.Balance, er
 	if isSessionDead(raw) {
 		return nil, errSessionDead
 	}
+	if code != http.StatusOK {
+		if !rc.fullDevice {
+			return nil, fmt.Errorf("qoder: quota 返回 %d", code)
+		}
+		return c.doBalanceAlt(ctx, rc, token)
+	}
+	return balanceFrom(&out), nil
+}
+
+// doBalanceAlt 是 Intl 的降级端点 /api/v1/me/usage（snake_case）。
+func (c *client) doBalanceAlt(ctx context.Context, rc realmCfg, token string) (*core.Balance, error) {
+	h := businessHeaders(token, rc.uaBusiness)
+	var alt struct {
+		PlanTierName string      `json:"plan_tier_name"`
+		UserQuota    quotaBucket `json:"user_quota"`
+		AddOnQuota   quotaBucket `json:"add_on_quota"`
+	}
+	code, raw, err := c.do(ctx, http.MethodGet, pathMeUsage, h, nil, &alt)
+	if err != nil {
+		return nil, err
+	}
+	if code == http.StatusUnauthorized {
+		return nil, errUnauthorized
+	}
+	if isSessionDead(raw) {
+		return nil, errSessionDead
+	}
+	if code != http.StatusOK {
+		return nil, fmt.Errorf("qoder: quota 候选端点全部失败（最后 %d）", code)
+	}
+	out := quotaUsage{UserQuota: alt.UserQuota, AddOnQuota: alt.AddOnQuota}
+	return balanceFrom(&out), nil
+}
+
+// balanceFrom 归一 quotaUsage：套餐 + 赠送 + 可用专属包；剔除永不过期占位。
+func balanceFrom(out *quotaUsage) *core.Balance {
 	total := out.UserQuota.Remaining + out.AddOnQuota.Remaining
 	detail := map[string]float64{
 		"plan": out.UserQuota.Remaining,
@@ -67,5 +106,5 @@ func (c *client) doBalance(ctx context.Context, token string) (*core.Balance, er
 		Currency:  "Credits",
 		ExpiresAt: earliest,
 		Detail:    detail,
-	}, nil
+	}
 }

@@ -21,20 +21,32 @@ type CredentialSaver interface {
 	SaveCredential(cred *provider.Credential) error
 }
 
-// Provider 实现 qoder 平台适配器（中国版）。
+// Provider 实现 qoder 平台适配器（中国版 + 国际版双 region）。
 type Provider struct {
-	cl    *client
-	saver CredentialSaver
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex // per-account 串行化，保护 RT 轮换
+	hc *http.Client // 共享连接池
+	// baseOverride 非空时所有 region 都用它（httptest 注入）；生产为空。
+	baseOverride string
+	saver        CredentialSaver
+	mu           sync.Mutex
+	locks        map[string]*sync.Mutex // per-account 串行化，保护 RT 轮换
 }
 
-// New 创建适配器。baseURL 为空用生产地址；测试注入 httptest 地址。
+// New 创建适配器。baseURL 为空走生产双 base；测试注入 httptest 地址。
 func New(baseURL string) *Provider {
 	return &Provider{
-		cl:    newClient(baseURL),
-		locks: map[string]*sync.Mutex{},
+		hc:           &http.Client{Timeout: 20 * time.Second},
+		baseOverride: baseURL,
+		locks:        map[string]*sync.Mutex{},
 	}
+}
+
+// clFor 返回该 region 的 client；baseOverride 存在时优先（httptest）。
+func (p *Provider) clFor(r core.Region) *client {
+	base := realmOf(r).base
+	if p.baseOverride != "" {
+		base = p.baseOverride
+	}
+	return &client{base: strings.TrimRight(base, "/"), hc: p.hc}
 }
 
 // SetSaver 注入凭据回写回调（Hub 装配时调用）。
@@ -55,19 +67,34 @@ func (p *Provider) lockFor(accountID string) *sync.Mutex {
 // ID 返回平台标识。
 func (p *Provider) ID() core.Platform { return core.PlatformQoder }
 
-// Capabilities 声明任务与地域。签到窗口 10:00 起全天（东八区轮次在 checkin 内部判定）。
+// Capabilities 声明任务与地域（CN + Intl）。签到窗口 10:00 起全天（东八区轮次在 checkin 内部判定）。
 func (p *Provider) Capabilities() core.Capabilities {
 	return core.Capabilities{
 		Tasks:         []core.TaskKind{core.TaskCheckin, core.TaskBalance, core.TaskKeepalive},
-		Regions:       []core.Region{core.RegionCN},
+		Regions:       []core.Region{core.RegionCN, core.RegionGlobal},
 		CheckinWindow: core.Window{OpenMin: 600, CloseMin: 1440},
 	}
 }
 
+// regionFromInput 从登录 input 取 region（cn / global），默认 cn。
+func regionFromInput(input map[string]string) core.Region {
+	if strings.EqualFold(input["region"], "global") || strings.EqualFold(input["region"], "intl") {
+		return core.RegionGlobal
+	}
+	return core.RegionCN
+}
+
 // Login 发起登录。
-//   - kind="pat"：input{"personal_token": "pt-..."}
+//   - kind="pat"：input{"personal_token": "pt-...", "region": "cn"|"global"}
 //   - kind="device"：interact 推送授权 URL 并等待确认，然后轮询 10 分钟。
+//   - kind="manual"：input{"access_token": "dt-...", "refresh_token"?(可选), "region"?(默认 cn)}
 func (p *Provider) Login(ctx context.Context, kind string, input map[string]string, interact func(string) (string, error)) (*provider.Credential, error) {
+	if input == nil {
+		input = map[string]string{}
+	}
+	region := regionFromInput(input)
+	rc := realmOf(region)
+	cl := p.clFor(region)
 	var tr *tokenResp
 	switch kind {
 	case "pat":
@@ -75,7 +102,7 @@ func (p *Provider) Login(ctx context.Context, kind string, input map[string]stri
 		if pt == "" {
 			return nil, errors.New("qoder: 缺少 personal_token")
 		}
-		t, err := p.cl.exchangePAT(ctx, pt)
+		t, err := cl.exchangePAT(ctx, rc, pt)
 		if err != nil {
 			return nil, err
 		}
@@ -84,14 +111,14 @@ func (p *Provider) Login(ctx context.Context, kind string, input map[string]stri
 		if interact == nil {
 			return nil, errors.New("qoder: 设备流需要交互回调")
 		}
-		pk, err := newPKCE()
+		pk, err := newPKCE(rc)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := interact("请在浏览器打开并确认授权（10 分钟内有效）: " + pk.loginURL()); err != nil {
+		if _, err := interact("请在浏览器打开并确认授权（10 分钟内有效）: " + pk.loginURL(rc)); err != nil {
 			return nil, err
 		}
-		t, err := p.cl.waitDevice(ctx, pk)
+		t, err := cl.waitDevice(ctx, pk)
 		if err != nil {
 			return nil, err
 		}
@@ -121,11 +148,11 @@ func (p *Provider) Login(ctx context.Context, kind string, input map[string]stri
 		}
 		cred := &provider.Credential{
 			Platform:  core.PlatformQoder,
-			Region:    core.RegionCN,
+			Region:    region,
 			Secret:    secret,
 			ExpiresAt: expiry,
 		}
-		if uid := p.fetchUID(ctx, at); uid != "" {
+		if uid := p.fetchUID(ctx, rc, at); uid != "" {
 			cred.AccountID = uid
 			cred.Secret[secUID] = uid
 		}
@@ -133,9 +160,9 @@ func (p *Provider) Login(ctx context.Context, kind string, input map[string]stri
 	default:
 		return nil, fmt.Errorf("%w: qoder 不支持登录方式 %q", provider.ErrNotSupported, kind)
 	}
-	cred := credFromToken(tr, kind)
+	cred := credFromToken(tr, kind, region)
 	// 拉 userinfo 补 uid。
-	if uid := p.fetchUID(ctx, cred.Secret[secAccess]); uid != "" {
+	if uid := p.fetchUID(ctx, rc, cred.Secret[secAccess]); uid != "" {
 		cred.AccountID = uid
 		cred.Secret[secUID] = uid
 	}
@@ -143,21 +170,29 @@ func (p *Provider) Login(ctx context.Context, kind string, input map[string]stri
 }
 
 // fetchUID 用 access token 拉 userinfo 的 id；失败返回空（不阻塞登录）。
-func (p *Provider) fetchUID(ctx context.Context, token string) string {
-	h := businessHeaders(token)
+func (p *Provider) fetchUID(ctx context.Context, rc realmCfg, token string) string {
+	h := businessHeaders(token, rc.uaBusiness)
 	var out struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	}
-	_, _, err := p.cl.do(ctx, http.MethodGet, pathUserinfo, h, nil, &out)
+	_, _, err := p.clFor(rcRegion(rc)).do(ctx, http.MethodGet, pathUserinfo, h, nil, &out)
 	if err != nil || out.ID == "" {
 		return ""
 	}
 	return out.ID
 }
 
+// rcRegion 把 realmCfg 还原成 Region（Intl 判据 = base 是 .sh）。
+func rcRegion(rc realmCfg) core.Region {
+	if rc.base == baseIntl {
+		return core.RegionGlobal
+	}
+	return core.RegionCN
+}
+
 // credFromToken 把 tokenResp 装进 Credential（AccountID 留空，由 userinfo 补）。
-func credFromToken(tr *tokenResp, kind string) *provider.Credential {
+func credFromToken(tr *tokenResp, kind string, region core.Region) *provider.Credential {
 	secret := map[string]string{
 		secAccess:  tr.access(),
 		secRefresh: tr.refresh(),
@@ -169,7 +204,7 @@ func credFromToken(tr *tokenResp, kind string) *provider.Credential {
 	}
 	return &provider.Credential{
 		Platform:  core.PlatformQoder,
-		Region:    core.RegionCN,
+		Region:    region,
 		Secret:    secret,
 		ExpiresAt: tr.expiry(kind),
 	}
@@ -202,11 +237,12 @@ func (p *Provider) ensureFresh(ctx context.Context, cred *provider.Credential) (
 	if rt == "" {
 		return cred, nil // PAT 账号无 RT：过期即死，等重登
 	}
-	tr, err := p.cl.refreshTokens(ctx, rt)
+	rc := realmOf(cred.Region)
+	tr, err := p.clFor(cred.Region).refreshTokens(ctx, rc, rt)
 	if err != nil {
 		return nil, err
 	}
-	nc := credFromToken(tr, cred.Secret[secKind])
+	nc := credFromToken(tr, cred.Secret[secKind], cred.Region)
 	nc.AccountID = cred.AccountID
 	nc.Label = cred.Label
 	nc.Device = cred.Device

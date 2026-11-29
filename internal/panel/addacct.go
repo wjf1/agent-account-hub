@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/wjf1/agent-account-hub/internal/core"
@@ -27,7 +28,7 @@ func newSessionID() string {
 	return hex.EncodeToString(b)
 }
 
-// qoderStart POST /api/qoder/device/start：发起授权，返回 URL 与会话 ID。
+// qoderStart POST /api/qoder/device/start?region=cn|global：发起授权，返回 URL 与会话 ID。
 func (s *Server) qoderStart(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.h.Registry().Get(core.PlatformQoder)
 	if !ok {
@@ -39,7 +40,12 @@ func (s *Server) qoderStart(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusInternalServerError, "provider 类型断言失败")
 		return
 	}
-	sess, url, err := qp.StartDevice()
+	region := core.RegionCN
+	if strings.EqualFold(r.URL.Query().Get("region"), "global") ||
+		strings.EqualFold(r.URL.Query().Get("region"), "intl") {
+		region = core.RegionGlobal
+	}
+	sess, url, err := qp.StartDevice(region)
 	if err != nil {
 		errJSON(w, http.StatusInternalServerError, err.Error())
 		return

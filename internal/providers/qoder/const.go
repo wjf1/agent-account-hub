@@ -8,19 +8,63 @@
 //   - 「今天」按东八区 10:00 换轮次：startAt 在本轮起点之前的 CLAIMED 是昨天的。
 package qoder
 
-import "time"
+import (
+	"time"
+
+	"github.com/wjf1/agent-account-hub/internal/core"
+)
 
 // 中国版常量。
 const (
-	baseCN      = "https://openapi.qoder.com.cn"
-	websiteCN   = "https://qoder.com.cn"
-	clientIDCN  = "1c5e33e1-364d-4ce6-b02c-acaa81274a5c"
-	redirectCN  = "qoder-work-cn://"
-	uaBusiness  = "QoderWork/1.1.75" // openapi 业务请求 UA（CN）
-	uaCampaign  = "Qoder"            // 活动平台 UA（CN/Intl 相同）
-	cosyVersion = "0.4.8"            // 桌面端活动平台版本
-	clientType  = "10"               // 桌面端
+	baseCN       = "https://openapi.qoder.com.cn"
+	websiteCN    = "https://qoder.com.cn"
+	clientIDCN   = "1c5e33e1-364d-4ce6-b02c-acaa81274a5c"
+	redirectCN   = "qoder-work-cn://"
+	uaBusinessCN = "QoderWork/1.1.75" // openapi 业务请求 UA（CN）
+	uaCampaign   = "Qoder"            // 活动平台 UA（CN/Intl 相同）
+	cosyVersion  = "0.4.8"            // 桌面端活动平台版本
+	clientType   = "10"               // 桌面端
 )
+
+// 国际版常量。关键差异：无 redirect_uri、nonce 为 32-hex、
+// 活动头需要完整设备身份（真指纹）、quota/usage 不稳定需候选矩阵。
+const (
+	baseIntl       = "https://openapi.qoder.sh"
+	websiteIntl    = "https://qoder.com"
+	clientIDIntl   = "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb"
+	uaBusinessIntl = "Qoder/1.1.75"
+	// envIntl / envCN 是官方 runtime-info 的环境码：给错码会派生另一套身份，
+	// 上游静默不下发每日活动（2026-11-10 xu 面板实测结论）。
+	envIntl = "3"
+	envCN   = "0"
+)
+
+// realmCfg 按地域返回协议配置。
+type realmCfg struct {
+	base       string
+	website    string
+	clientID   string
+	uaBusiness string
+	redirect   string // 空 = 授权 URL 不发 redirect_uri（Intl）
+	nonceHex   bool   // true = nonce 用 32-hex（Intl）；false = 带横线 uuid4（CN）
+	envCode    string // runtime-info 环境码
+	fullDevice bool   // 活动头带完整设备身份（Intl）；CN 只发最小头
+}
+
+func realmOf(r core.Region) realmCfg {
+	if r == core.RegionGlobal {
+		return realmCfg{
+			base: baseIntl, website: websiteIntl, clientID: clientIDIntl,
+			uaBusiness: uaBusinessIntl, redirect: "", nonceHex: true,
+			envCode: envIntl, fullDevice: true,
+		}
+	}
+	return realmCfg{
+		base: baseCN, website: websiteCN, clientID: clientIDCN,
+		uaBusiness: uaBusinessCN, redirect: redirectCN, nonceHex: false,
+		envCode: envCN, fullDevice: false,
+	}
+}
 
 // openapi 业务路径。
 const (

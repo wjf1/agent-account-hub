@@ -5,15 +5,31 @@
 ## [Unreleased]
 
 ### 新增
+- **Qoder 国际版适配器（P1-2）**：单 Provider 双 region（凭据自带 Region 路由 base）。CN 保持最小头；Intl 活动头带完整设备身份——必须来自官方 `runtime-info.exe` 真指纹（env 码 Intl=3/CN=0，找 `QODER_UMID_EXE` 或 `%LOCALAPPDATA%\Programs\Qoder*\resources\umid\`，缓存 10 分钟，无客户端降级为 os+hostname，绝不伪造 token/code）；Intl 授权 URL 无 redirect_uri/machine_id、nonce 为 32-hex（CN 带横线 uuid4）；Intl 额度 `/api/v2/quota/usage` 非 200 时降级 `/api/v1/me/usage`（snake_case）。面板「添加账号」支持 `?region=global`。
+- **豆包适配器（P3）**：Cookie 协议（必需 `sessionid`/`sessionid_ss`）；额度 `/alice/commerce/sale/subscription/quota/summary/`（百分比制，`%` 计价 + 会员到期时间）；保活 `GET /info/v2/` 只读探针 + Set-Cookie 滑动续期回写（仅 sessionid 族字段）；**签到为显式配置开关**（`doubao.checkin_enabled`，默认关——工作版无此玩法且平台风控最严），签到走 v3 状态判定 → landing 领取 → 回读确认三层。`710012001`→session_dead；`710010702`→blocked（不算故障）；429→rate_limited。
+- **`cmd/adddoubao` 入池工具**：贴 Cookie 入池 + 额度回读验证。
+- **hub 配置段 `doubao`**（`enabled` / `checkin_enabled`）。
+
+### 修复
+- Intl 活动头的 hostname 在「有真指纹」分支内才设置，降级形态（os+hostname）缺 hostname——已修为 os+hostname 无条件、身份三件只在有真指纹时补。
+- Qoder 测试补齐双 region 断言（CN nonce 带横线 / Intl 32-hex、CN 最小头不含 cosy-machine*、Intl 降级与完整两形态）。
+
+### 新增（本轮稍早）
 - **Webhook 通知**：任务完成推送（默认 `only_alert` 只报异常：session_dead / blocked / rate_limited / unknown）；通用 JSON POST + `X-Notify-Secret` 头；异步发送、失败仅记日志，绝不阻塞签到主流程。
 - **部署脚本**：`start.cmd`（纯 ASCII，避开中文 .ps1 编码坑）。
 - **README 双语与截图**：中文主版插入面板实拍图，新增英文版 `README.en.md`，首行管道互链。
+- **面板「添加账号」入口**：设备授权两段式（start 返回授权链接 + poll 轮询入池），弹窗支持 Esc / ✕，会话 10 分钟自动过期。
+- **积分趋势弹窗**：账号行「趋势」按钮 → snapshots API → 自绘 SVG 折线（tooltip / 空态）。
+- **CI workflow**：ubuntu + windows 双矩阵 build/vet/gofmt/全量测试 + 独立 govulncheck。
+- **`cmd/addqoder` 入池工具**：设备授权流 / `-pat` / `-token`（手动贴 token）三种方式。
+- **真实环境验证（2026-11-29）**：PKCE 设备授权流全链路打通（30 天 token → userinfo → quota → campaigns）；多平台同池实测 14 账号（13 WorkBuddy + 1 Qoder）面板走查通过。
+- **签到排障增强**：无可领活动时 RawCode 携带每条 campaign 判定字段摘要。
 
-### 修复
-- **CI windows 矩阵 Gofmt 步骤失败**：GitHub Windows runner 默认 shell 是 pwsh，bash 语法解析失败——步骤显式指定 `shell: bash`（gofmt 本身无问题）。
-- notify 测试并发推送顺序断言改为按集合。
+### 修复（本轮稍早）
+- CI windows 矩阵 Gofmt 步骤失败：runner 默认 shell 是 pwsh，步骤显式 `shell: bash`。
+- PKCE nonce 修正为 CN 带横线 uuid4（原误用 Intl 32-hex）；授权 URL 补 machine_id。
 
-### 新增（前次）
+### 新增（更早）
 - **面板「添加账号」入口（P2）**：右上角「添加账号」→ 设备授权两段式（`POST /api/qoder/device/start` 返回授权链接 + `GET /api/qoder/device/poll` 轮询），确认后自动入池刷新列表；弹窗支持 Esc / ✕ 关闭，授权会话 10 分钟自动过期。
 - **积分趋势弹窗（P2）**：账号行新增「趋势」按钮，`GET /api/accounts/{id}/snapshots` 返回快照序列，面板自绘 SVG 折线（悬停 tooltip、空态提示）；快照随每次余额刷新自动积累。
 - **CI workflow（P2）**：`ubuntu + windows` 双矩阵跑 build / vet / gofmt 门禁 / 全量测试，另有独立 govulncheck 任务；Go 版本跟随 `go.mod` 的 toolchain。

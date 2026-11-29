@@ -3,16 +3,18 @@ package qoder
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
 
 // client 是 Qoder openapi 的 HTTP 客户端。
-// baseURL 可注入以便 httptest；生产为 baseCN。
+// baseURL 可注入以便 httptest；生产按 realm 取 realmCfg(r).base。
 type client struct {
 	base string
 	hc   *http.Client
@@ -25,24 +27,70 @@ func newClient(base string) *client {
 	return &client{base: strings.TrimRight(base, "/"), hc: &http.Client{Timeout: 20 * time.Second}}
 }
 
-// campaignHeaders 构造活动平台「最小头」。
-// 关键：CN 版只发这五个头；缺 UA 或 cosy 头会得到 200 + 空列表；
-// 多发 cosy-machine* / X-Request-ID / Origin / Referer 反而被过滤。
-func campaignHeaders(token string) http.Header {
+// campaignHeaders 构造活动平台请求头。
+// CN 最小头：Accept / UA:Qoder / Bearer / cosy-clienttype:10 / cosy-version:0.4.8。
+//   - 缺 UA 或 cosy 头会返回 200 + 空活动列表（不报错）；
+//   - CN 发全套 cosy-machine* 派生头反而被过滤。
+//
+// Intl 完整头：额外带设备身份六头；身份必须来自官方 runtime-info 真指纹，
+// 拿不到时降级为只发 os + hostname（qoder2api-hub 的回退策略），
+// 绝不伪造 machinetoken/machinecode。
+func campaignHeaders(token string, rc realmCfg, ident *deviceIdentity) http.Header {
 	h := http.Header{}
 	h.Set("Accept", "application/json")
 	h.Set("User-Agent", uaCampaign)
 	h.Set("Authorization", "Bearer "+token)
 	h.Set("cosy-clienttype", clientType)
 	h.Set("cosy-version", cosyVersion)
+	if !rc.fullDevice {
+		return h
+	}
+	// Intl：os + hostname 无条件携带（降级形态），身份三件只在有真指纹时补。
+	h.Set("cosy-machineos", machineOS())
+	h.Set("cosy-machinehostname", machineHostname())
+	if ident != nil {
+		h.Set("cosy-machineid", deriveMachineID(ident.MachineCode))
+		h.Set("cosy-machinetoken", ident.MachineToken)
+		h.Set("cosy-machinetype", ident.MachineType)
+		h.Set("cosy-machinecode", ident.MachineCode)
+	}
 	return h
 }
 
-// businessHeaders 构造 openapi 业务头（quota / userinfo / refresh）。
-func businessHeaders(token string) http.Header {
+// machineOS 与 machineHostname 在本机稳定派生（非账号派生）。
+func machineOS() string {
+	return "x86_64_win32"
+}
+
+func machineHostname() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return "DESKTOP-LOCAL"
+	}
+	return host
+}
+
+// deriveMachineID 从真实 machineCode 派生 UUID 形态的 machineid 头。
+// 仅做格式包装（真实值来自官方 runtime-info），不是凭空伪造。
+func deriveMachineID(machineCode string) string {
+	if machineCode == "" {
+		return ""
+	}
+	h := sha256Hex(machineCode)[:32]
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
+// sha256Hex 十六进制摘要。
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hexEncode(sum[:])
+}
+
+// businessHeaders 构造 openapi 业务头（quota / userinfo / refresh），UA 按 realm。
+func businessHeaders(token, ua string) http.Header {
 	h := http.Header{}
 	h.Set("Accept", "application/json")
-	h.Set("User-Agent", uaBusiness)
+	h.Set("User-Agent", ua)
 	if token != "" {
 		h.Set("Authorization", "Bearer "+token)
 	}

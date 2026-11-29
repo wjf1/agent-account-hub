@@ -20,6 +20,12 @@ type WorkBuddyConfig struct {
 	SyncEnabled bool `json:"sync_enabled"`
 }
 
+// DoubaoConfig 是豆包适配器配置。签到默认关闭（风控最严）。
+type DoubaoConfig struct {
+	Enabled        bool `json:"enabled"`         // 注册 provider（面板可见）
+	CheckinEnabled bool `json:"checkin_enabled"` // 显式开启签到（个人账号）
+}
+
 // Config 是 hub 总配置。
 type Config struct {
 	Listen    string           `json:"listen"` // 监听地址，默认 127.0.0.1:7870
@@ -28,6 +34,7 @@ type Config struct {
 	Scheduler scheduler.Config `json:"scheduler"`
 	WorkBuddy WorkBuddyConfig  `json:"workbuddy"`
 	Webhook   notify.Config    `json:"webhook"`
+	Doubao    DoubaoConfig     `json:"doubao"`
 }
 
 // DefaultConfig 返回默认配置。
