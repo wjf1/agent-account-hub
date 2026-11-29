@@ -75,6 +75,18 @@
     return '<span class="' + cls + '" title="' + esc(r.message || '') + '">' + short + '</span>';
   }
 
+  function credHtml(a) {
+    var kind = a.cred_kind ? esc(a.cred_kind) : '–';
+    var days = '';
+    if (a.cred_expires_at) {
+      var d = Math.ceil((new Date(a.cred_expires_at) - Date.now()) / 86400000);
+      days = d <= 0 ? '<span class="res-bad">已到期</span>'
+        : d <= 3 ? '<span class="res-warn">' + d + '天</span>'
+        : '<span class="res-mute">' + d + '天</span>';
+    }
+    return '<span title="凭据形态">' + kind + '</span> ' + days;
+  }
+
   function renderAccounts() {
     var list = state.accounts.filter(function (a) {
       return !state.filter || a.platform === state.filter;
@@ -82,7 +94,7 @@
     $('accCount').textContent = list.length + ' 个账号';
     var body = $('accBody');
     if (!list.length) {
-      body.innerHTML = '<tr><td colspan="7" class="empty">没有账号。点击右上角「同步 wb2api」从网关拉取。</td></tr>';
+      body.innerHTML = '<tr><td colspan="8" class="empty">没有账号。点击右上角「同步 wb2api」从网关拉取。</td></tr>';
       return;
     }
     var html = '';
@@ -98,10 +110,16 @@
         '<td class="num">' + fmtNum(a.credits) + '<div class="bar"><b style="width:' + pct + '%"></b></div></td>' +
         '<td>' + checkinHtml(a) + '</td>' +
         '<td class="mute">' + fmtTime(a.balance_at) + '</td>' +
+        '<td class="mute">' + credHtml(a) + '</td>' +
         '<td>' +
           '<button class="xs" data-act="checkin" data-id="' + esc(a.id) + '">签到</button> ' +
           '<button class="xs" data-act="balance" data-id="' + esc(a.id) + '">余额</button> ' +
           '<button class="xs" data-act="trend" data-id="' + esc(a.id) + '">趋势</button> ' +
+          '<button class="xs" data-act="renew" data-id="' + esc(a.id) + '">续期</button> ' +
+          '<button class="xs" data-act="label" data-id="' + esc(a.id) + '">备注</button> ' +
+          (a.status === 'session_dead'
+            ? '<button class="xs" data-act="revive" data-id="' + esc(a.id) + '">复活</button> '
+            : '') +
           (a.enabled
             ? '<button class="xs" data-act="disable" data-id="' + esc(a.id) + '">停用</button>'
             : '<button class="xs" data-act="enable" data-id="' + esc(a.id) + '">启用</button>') +
@@ -155,15 +173,77 @@
     else if (act === 'enable') p = api('POST', '/api/accounts/' + encodeURIComponent(id) + '/enable');
     else if (act === 'disable') p = api('POST', '/api/accounts/' + encodeURIComponent(id) + '/disable');
     else if (act === 'trend') return showTrend(id);
+    else if (act === 'renew') p = api('POST', '/api/accounts/' + encodeURIComponent(id) + '/renew');
+    else if (act === 'revive') p = api('POST', '/api/accounts/' + encodeURIComponent(id) + '/revive');
+    else if (act === 'label') return editLabel(id);
     else return;
     p.then(function (r) {
       var j = r.json;
       if (j.ok && j.result) toast(j.result.message || '完成');
+      else if (j.ok && j.message) toast(j.message);
       else if (j.ok) toast('完成');
       else toast(j.error || '失败');
       loadAll();
     }).catch(function (e) { toast(e.message); });
   }
+
+  function editLabel(id) {
+    var cur = '';
+    state.accounts.forEach(function (a) { if (a.id === id) cur = a.label || ''; });
+    var next = window.prompt('修改备注名（留空取消）：', cur);
+    if (next === null) return;
+    next = next.trim();
+    if (!next || next === cur) return;
+    api('PATCH', '/api/accounts/' + encodeURIComponent(id) + '/label', { label: next }).then(function (r) {
+      toast(r.json.ok ? '备注已更新' : (r.json.error || '失败'));
+      loadAll();
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  // ---- 积分总览（构成 + 到期日历） ----
+  function showCredits() {
+    $('creditsVeil').classList.add('show');
+    renderCredits(state.accounts);
+  }
+  function renderCredits(list) {
+    var box = $('creditsBody');
+    var rows = list.filter(function (a) { return a.credits > 0 || a.last_balance; });
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty">暂无余额数据——点各行的「余额」或「全部余额」积累。</div>';
+      $('creditCal').innerHTML = '';
+      return;
+    }
+    // 构成堆叠条：plan / gift / 其它（expiring 在 detail 里的标出来）。
+    var bars = rows.map(function (a) {
+      var d = (a.last_balance && a.last_balance.detail) || {};
+      var plan = d.plan || 0, gift = d.gift || 0, other = Math.max(0, a.credits - plan - gift);
+      var total = Math.max(a.credits, 1);
+      function seg(v, cls) {
+        var w = Math.round(v / total * 100);
+        return v > 0 ? '<span class="seg ' + cls + '" style="width:' + w + '%" title="' + esc(v + '') + '"></span>' : '';
+      }
+      return '<div class="crow"><span class="clabel" title="' + esc(a.id) + '">' + esc(a.label || a.account_id) + '</span>' +
+        '<div class="cstack">' + seg(plan, 'seg-plan') + seg(gift, 'seg-gift') + seg(other, 'seg-other') + '</div>' +
+        '<span class="cnum">' + fmtNum(a.credits) + '</span></div>';
+    }).join('');
+    box.innerHTML = '<div class="legend"><span class="seg seg-plan"></span>套餐 <span class="seg seg-gift"></span>赠送 <span class="seg seg-other"></span>其它</div>' + bars;
+    // 到期日历：按最早到期排序，未来 60 天内的列出。
+    var cal = rows.filter(function (a) { return a.expires_at; })
+      .sort(function (x, y) { return new Date(x.expires_at) - new Date(y.expires_at); });
+    if (!cal.length) {
+      $('creditCal').innerHTML = '<div class="add-hint">当前平台数据无到期时间。</div>';
+      return;
+    }
+    $('creditCal').innerHTML = '<div class="add-hint">积分到期（未来 60 天）：</div>' + cal.map(function (a) {
+      var days = Math.ceil((new Date(a.expires_at) - Date.now()) / 86400000);
+      if (days > 60) return '';
+      var cls = days <= 7 ? 'res-bad' : days <= 14 ? 'res-warn' : 'res-mute';
+      return '<div class="crow"><span class="clabel">' + esc(a.label || a.account_id) + '</span>' +
+        '<span class="' + cls + '">' + esc(fmtTime(a.expires_at)) + '（' + days + ' 天）</span></div>';
+    }).join('') || '<div class="add-hint">未来 60 天内无到期。</div>';
+  }
+  $('btnCredits').addEventListener('click', showCredits);
+  $('creditsClose').addEventListener('click', function () { $('creditsVeil').classList.remove('show'); });
 
   $('accBody').addEventListener('click', function (ev) {
     var b = ev.target.closest('button[data-act]');
@@ -377,7 +457,7 @@
 
   // Esc 关闭弹窗。
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape') { addClose(); $('trendVeil').classList.remove('show'); }
+    if (ev.key === 'Escape') { addClose(); $('trendVeil').classList.remove('show'); $('creditsVeil').classList.remove('show'); }
   });
 
   if (key()) $('keyInput').value = key();

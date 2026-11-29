@@ -91,6 +91,52 @@ func (h *Hub) Start(ctx context.Context) {
 	h.sched.Start(ctx)
 }
 
+// RenewAccount 强制续期账号凭据（qoder 真续期；代理/Cookie 模式由各 Provider 自行解释）。
+func (h *Hub) RenewAccount(ctx context.Context, id string) (string, error) {
+	acc, ok := h.st.Get(id)
+	if !ok {
+		return "", fmt.Errorf("账号不存在")
+	}
+	p, ok := h.reg.Get(acc.Platform)
+	if !ok {
+		return "", fmt.Errorf("未注册的平台 %s", acc.Platform)
+	}
+	nc, err := p.Refresh(ctx, acc.Credential)
+	if err != nil {
+		return "", err
+	}
+	if err := h.st.UpdateCredential(id, nc); err != nil {
+		return "", err
+	}
+	return "续期完成", nil
+}
+
+// ReviveAccount 恢复会话死账号：workbuddy 转发 wb2api revive，其它平台仅清本地标记。
+func (h *Hub) ReviveAccount(ctx context.Context, id string) (string, error) {
+	acc, ok := h.st.Get(id)
+	if !ok {
+		return "", fmt.Errorf("账号不存在")
+	}
+	msg := "已恢复调度"
+	if p, ok := h.reg.Get(acc.Platform); ok {
+		if wb, isWB := p.(*workbuddy.Provider); isWB && acc.Credential != nil {
+			if err := wb.Revive(ctx, acc.AccountID); err != nil {
+				return "", fmt.Errorf("wb2api revive 失败: %w", err)
+			}
+			msg = "已触发 wb2api 复活并恢复调度"
+		}
+	}
+	if err := h.st.Revive(id); err != nil {
+		return "", err
+	}
+	return msg, nil
+}
+
+// SetLabel 更新账号备注。
+func (h *Hub) SetLabel(id, label string) error {
+	return h.st.SetLabel(id, label)
+}
+
 // Stop 停止调度器。
 func (h *Hub) Stop() { h.sched.Stop() }
 

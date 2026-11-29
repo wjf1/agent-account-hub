@@ -113,6 +113,34 @@ func (s *Store) SetEnabled(id string, enabled bool) error {
 	return s.flushAccounts()
 }
 
+// SetLabel 更新账号备注名。
+func (s *Store) SetLabel(id, label string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return ErrNotFound
+	}
+	a.Label = label
+	a.UpdatedAt = time.Now()
+	return s.flushAccounts()
+}
+
+// Revive 清除会话死标记并恢复调度（配合上游 revive 使用）。
+func (s *Store) Revive(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return ErrNotFound
+	}
+	a.SessionDead = false
+	a.ConsecutiveFails = 0
+	a.CooldownUntil = time.Time{}
+	a.UpdatedAt = time.Now()
+	return s.flushAccounts()
+}
+
 // RecordResult 写入一次任务回执，并按状态更新失败计数 / 冷却 / 会话死标记。
 func (s *Store) RecordResult(id string, res core.TaskResult) error {
 	s.mu.Lock()

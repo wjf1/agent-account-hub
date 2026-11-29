@@ -70,6 +70,14 @@ td.num{text-align:right}
 .mute{color:var(--ink-3);font-size:12px}
 #batchBar{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:16px}
 #batchHead{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.crow{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}
+.clabel{width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.cstack{flex:1;display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line)}
+.seg{display:inline-block;height:100%}
+.seg-plan{background:var(--brand)} .seg-gift{background:var(--ok)} .seg-other{background:var(--warn)}
+.cnum{width:70px;text-align:right;font-variant-numeric:tabular-nums}
+.legend{font-size:12px;color:var(--ink-3);margin-bottom:8px}
+.legend .seg{width:12px;height:10px;border-radius:2px;margin:0 4px 0 12px}
 </style>
 </head>
 <body>
@@ -107,13 +115,14 @@ td.num{text-align:right}
       <select id="fPlatform"><option value="">全部平台</option></select>
       <span id="accCount" class="mute"></span>
       <div class="tools">
+        <button id="btnCredits" class="xs">积分总览</button>
         <button id="btnCheckinAll" class="xs">全部签到</button>
         <button id="btnBalanceAll" class="xs">全部余额</button>
       </div>
     </div>
     <table id="accTable">
       <thead><tr>
-        <th>平台</th><th>账号</th><th>状态</th><th class="num">积分</th><th>今日签到</th><th>最近余额</th><th>操作</th>
+        <th>平台</th><th>账号</th><th>状态</th><th class="num">积分</th><th>今日签到</th><th>最近余额</th><th>凭据</th><th>操作</th>
       </tr></thead>
       <tbody id="accBody"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody>
     </table>
@@ -145,6 +154,14 @@ td.num{text-align:right}
     <h3 id="trendTitle">积分趋势</h3>
     <div id="trendBox"></div>
     <div id="trendTip" class="trend-tip"></div>
+  </div>
+</div>
+<div id="creditsVeil" class="veil" role="dialog" aria-modal="true" aria-labelledby="creditsTitle">
+  <div class="box" style="min-width:520px">
+    <button class="close" id="creditsClose" aria-label="关闭">✕</button>
+    <h3 id="creditsTitle">积分总览</h3>
+    <div id="creditsBody"></div>
+    <div id="creditCal" style="margin-top:14px"></div>
   </div>
 </div>
 <div id="toast"></div>

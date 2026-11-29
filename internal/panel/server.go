@@ -108,22 +108,38 @@ func bearer(r *http.Request) string {
 
 // accountView 是面板的账号视图（不含凭据）。
 type accountView struct {
-	ID          string                            `json:"id"`
-	Platform    core.Platform                     `json:"platform"`
-	Region      core.Region                       `json:"region"`
-	AccountID   string                            `json:"account_id"`
-	Label       string                            `json:"label"`
-	Enabled     bool                              `json:"enabled"`
-	Status      string                            `json:"status"`
-	SessionDead bool                              `json:"session_dead"`
-	Credits     float64                           `json:"credits"`
-	ExpiresAt   *time.Time                        `json:"expires_at,omitempty"`
-	Checkin     *core.TaskResult                  `json:"checkin,omitempty"`
-	LastBalance *core.Balance                     `json:"last_balance,omitempty"`
-	BalanceAt   *time.Time                        `json:"balance_at,omitempty"`
-	CooldownTo  *time.Time                        `json:"cooldown_until,omitempty"`
-	Fails       int                               `json:"consecutive_fails"`
-	LastResults map[core.TaskKind]core.TaskResult `json:"last_results,omitempty"`
+	ID            string                            `json:"id"`
+	Platform      core.Platform                     `json:"platform"`
+	Region        core.Region                       `json:"region"`
+	AccountID     string                            `json:"account_id"`
+	Label         string                            `json:"label"`
+	Enabled       bool                              `json:"enabled"`
+	Status        string                            `json:"status"`
+	SessionDead   bool                              `json:"session_dead"`
+	Credits       float64                           `json:"credits"`
+	ExpiresAt     *time.Time                        `json:"expires_at,omitempty"`
+	Checkin       *core.TaskResult                  `json:"checkin,omitempty"`
+	LastBalance   *core.Balance                     `json:"last_balance,omitempty"`
+	BalanceAt     *time.Time                        `json:"balance_at,omitempty"`
+	CooldownTo    *time.Time                        `json:"cooldown_until,omitempty"`
+	Fails         int                               `json:"consecutive_fails"`
+	CredExpiresAt *time.Time                        `json:"cred_expires_at,omitempty"`
+	CredKind      string                            `json:"cred_kind,omitempty"`
+	LastResults   map[core.TaskKind]core.TaskResult `json:"last_results,omitempty"`
+}
+
+// credKind 返回凭据形态的人类可读标签。
+func credKind(a *store.Account) string {
+	switch a.Platform {
+	case core.PlatformWorkBuddy:
+		return "代理模式"
+	case core.PlatformDoubao:
+		return "Cookie 保活"
+	}
+	if a.Credential == nil {
+		return ""
+	}
+	return a.Credential.Secret["kind"]
 }
 
 func toView(a *store.Account) accountView {
@@ -132,6 +148,11 @@ func toView(a *store.Account) accountView {
 		Label: a.Label, Enabled: a.Enabled, Status: a.Status(),
 		SessionDead: a.SessionDead, Fails: a.ConsecutiveFails,
 		LastResults: a.LastResult,
+		CredKind:    credKind(a),
+	}
+	if a.Credential != nil && !a.Credential.ExpiresAt.IsZero() {
+		t := a.Credential.ExpiresAt
+		v.CredExpiresAt = &t
 	}
 	if a.LastBalance != nil {
 		v.Credits = a.LastBalance.Total

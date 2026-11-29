@@ -269,6 +269,13 @@ func (p *Provider) Refresh(ctx context.Context, cred *provider.Credential) (*pro
 	return cred, nil
 }
 
+// Revive 转发 wb2api 的死号复活接口（重新登录拉起）。
+// 代理模式下凭据归 wb2api 管，hub 只触发动作。
+func (p *Provider) Revive(ctx context.Context, accountID string) error {
+	uid := url.PathEscape(accountID)
+	return p.do(ctx, http.MethodPost, "/panel/api/accounts/"+uid+"/revive", nil, nil)
+}
+
 // Run 执行任务。
 func (p *Provider) Run(ctx context.Context, cred *provider.Credential, task core.TaskKind) (*core.TaskResult, error) {
 	if cred == nil || cred.AccountID == "" {
