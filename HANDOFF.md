@@ -87,6 +87,13 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 - 修复：doubao balance 空回执 panic（RunTask 解引用 nil）；Esc 关闭历史弹窗接线；
 - 未做（文档 P2 或下轮）：邮件通知通道、cron 表达式、任务模板、TOTP 过码、多用户、浏览器自动化引擎、签到成功率统计。
 
+### 4.5.1 剩余差距第二批（2026-11-29 深夜）
+
+- **签到成功率统计**：`HistoryStats`（按平台×类型，OK=success+already）+ `GET /api/stats` + 历史弹窗顶部徽章（≥90% 绿 / ≥60% 橙 / 其余红）。
+- **邮件通道**：`webhook.email` SMTP（host 带端口；465 隐式 TLS 手写握手 / 587 STARTTLS 走 net/smtp）；与 webhook 并行异步发。
+- **批量过滤**：`StartBatchFiltered` 支持 platform/group 参数（Total 取过滤后数量）；面板全部签到/余额跟随当前平台筛选。
+- 剩余未做：邮件实测（需 SMTP 账号）、cron 表达式、任务模板、TOTP、浏览器自动化引擎、多用户。
+
 ## 5. 接力开发指引与待办
 
 ### 下一步（按优先级）

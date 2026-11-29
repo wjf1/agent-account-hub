@@ -7,6 +7,9 @@
 ## [Unreleased]
 
 ### 新增
+- **签到成功率统计**：`GET /api/stats?days=N`（按平台×类型：总数/成功/失败/成功率），历史弹窗顶部展示统计徽章。
+- **邮件通知通道**：`webhook.email` SMTP 配置（host 带端口，465 隐式 TLS / 587 STARTTLS），与 webhook 并行发送，失败只记日志。
+- **批量任务过滤**：`POST /api/batch/start` 支持 `platform` / `group` 参数，面板「全部签到/余额」跟随当前平台筛选。
 - **签到/任务历史记录**：每次任务执行落一条结构化历史（时间/账号/类型/原因/状态/消息），滚动保留 90 天；`GET /api/history` 按天数 / 账号 / 类型筛选；面板「历史」弹窗（筛选下拉 + 分色列表）。
 - **额度阈值告警**：`webhook.credit_thresholds`（platform → 最低分），余额刷新后低于阈值触发告警，每账号每日最多一次防刷屏。
 - **账号分组**：Account.Group 字段 + 行内「分组」按钮（PATCH /group）+ 账号表分组列。

@@ -29,6 +29,8 @@ type Config struct {
 	// CreditThresholds 是各平台的积分最低阈值（platform → 最低值）；
 	// 余额刷新后低于阈值触发告警（每账号每日最多一次，防刷屏）。
 	CreditThresholds map[string]float64 `json:"credit_thresholds"`
+	// Email 是邮件通道（与 webhook 并行；Enabled 且配置完整才发送）。
+	Email *EmailConfig `json:"email"`
 	// OnlyAlert 为 true 时只推送异常（session_dead / blocked / rate_limited / unknown），
 	// 不推送成功；为 false 时每次任务完成都推送。
 	OnlyAlert bool `json:"only_alert"`
@@ -99,6 +101,9 @@ func (n *Notifier) TaskDone(platform core.Platform, label string, res *core.Task
 		At:       res.At,
 	}
 	go n.sendWith(cfg, p) // 异步：不阻塞调度器
+	if e := cfg.Email; e != nil && e.Enabled {
+		go n.sendEmail(cfg, p) // 邮件通道并行
+	}
 }
 
 // wrapBody 按接收端格式包装消息。

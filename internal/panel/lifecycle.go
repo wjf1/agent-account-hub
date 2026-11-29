@@ -130,3 +130,9 @@ func csvCell(s string) string {
 	}
 	return s
 }
+
+// apiStats GET /api/stats?days=7：按平台×类型的成功率统计。
+func (s *Server) apiStats(w http.ResponseWriter, r *http.Request) {
+	days := atoiDefault(r.URL.Query().Get("days"), 7)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "days": days, "stats": s.h.Store().HistoryStats(days)})
+}

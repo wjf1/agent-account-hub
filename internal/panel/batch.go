@@ -5,13 +5,16 @@ import (
 	"net/http"
 
 	"github.com/wjf1/agent-account-hub/internal/core"
+	"github.com/wjf1/agent-account-hub/internal/hub"
 )
 
 // batchStart POST /api/batch/start {"kind":"checkin"|"balance"}：对全部启用的
 // 非会话死账号启动串行批量任务。已在跑时返回 409。
 func (s *Server) batchStart(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Kind string `json:"kind"`
+		Kind     string `json:"kind"`
+		Platform string `json:"platform,omitempty"`
+		Group    string `json:"group,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		errJSON(w, http.StatusBadRequest, "请求体非法")
@@ -33,13 +36,13 @@ func (s *Server) batchStart(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusBadRequest, "没有可执行任务的账号")
 		return
 	}
-	seq, ok := s.h.StartBatch(body.Kind, ids)
+	seq, total, ok := s.h.StartBatchFiltered(body.Kind, ids, hub.BatchOpts{Platform: body.Platform, Group: body.Group})
 	if !ok {
 		errJSON(w, http.StatusConflict, "已有批量任务在执行")
 		return
 	}
-	s.logBuf.add("INFO", "批量任务已启动 [kind="+body.Kind+" count="+itoa(len(ids))+"]")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq, "total": len(ids)})
+	s.logBuf.add("INFO", "批量任务已启动 [kind="+body.Kind+" count="+itoa(total)+"]")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq, "total": total})
 }
 
 // batchStop POST /api/batch/stop：请求停止当前批次。

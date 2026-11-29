@@ -42,24 +42,44 @@ type batchRunner struct {
 	stop chan struct{}
 }
 
+// BatchOpts 是批量任务的过滤条件（空 = 全部）。
+type BatchOpts struct {
+	Platform string `json:"platform,omitempty"`
+	Group    string `json:"group,omitempty"`
+}
+
 // StartBatch 启动一批任务；已有批次在跑时返回 false。
 // 批量生命周期独立于 HTTP 请求（后台 goroutine 用 Background），停止只经 StopBatch。
-func (h *Hub) StartBatch(kind string, ids []string) (int, bool) {
+func (h *Hub) StartBatch(kind string, ids []string) (int, int, bool) {
+	return h.StartBatchFiltered(kind, ids, BatchOpts{})
+}
+
+// StartBatchFiltered 按平台/分组过滤后启动（ids 是候选全集）。
+func (h *Hub) StartBatchFiltered(kind string, ids []string, opts BatchOpts) (int, int, bool) {
 	h.batch.mu.Lock()
 	if h.batch.cur != nil && h.batch.cur.Running {
 		h.batch.mu.Unlock()
-		return 0, false
+		return 0, 0, false
 	}
 	h.batch.seq++
 	items := make([]batchItem, 0, len(ids))
 	for _, id := range ids {
+		a, ok := h.st.Get(id)
+		if ok {
+			if opts.Platform != "" && string(a.Platform) != opts.Platform {
+				continue
+			}
+			if opts.Group != "" && a.Group != opts.Group {
+				continue
+			}
+		}
 		label := id
 		if a, ok := h.st.Get(id); ok && a.Label != "" {
 			label = a.Label
 		}
 		items = append(items, batchItem{ID: id, Label: label, Status: itemPending})
 	}
-	st := &batchState{Seq: h.batch.seq, Kind: kind, Total: len(ids), Items: items, Running: true}
+	st := &batchState{Seq: h.batch.seq, Kind: kind, Total: len(items), Items: items, Running: true}
 	h.batch.cur = st
 	h.batch.stop = make(chan struct{})
 	stop := h.batch.stop
@@ -67,7 +87,7 @@ func (h *Hub) StartBatch(kind string, ids []string) (int, bool) {
 	h.batch.mu.Unlock()
 
 	go h.runBatch(context.Background(), kind, st, stop)
-	return seq, true
+	return seq, len(items), true
 }
 
 // runBatch 串行执行批次（账号间最小间隔 3s，风控红线）。

@@ -229,6 +229,19 @@
       histLoaded = true;
     }
     loadHistory();
+    loadStats();
+  }
+  function loadStats() {
+    api('GET', '/api/stats?days=' + $('histDays').value).then(function (r) {
+      var stats = r.json.stats || [];
+      $('histStats').innerHTML = stats.length
+        ? stats.map(function (s) {
+            var pct = Math.round(s.rate * 100);
+            var cls = pct >= 90 ? 'res-ok' : pct >= 60 ? 'res-warn' : 'res-bad';
+            return '<span class="gtag">' + esc(s.platform) + ' ' + esc(s.kind) + ' ' + pct + '%（' + s.ok + '/' + s.total + '）</span> ';
+          }).join('')
+        : '<span class="res-mute">暂无统计</span>';
+    }).catch(function () {});
   }
   function loadHistory() {
     var days = $('histDays').value, kind = $('histKind').value, acc = $('histAccount').value;
@@ -251,7 +264,7 @@
   }
   $('btnHistory').addEventListener('click', showHistory);
   $('histClose').addEventListener('click', function () { $('histVeil').classList.remove('show'); });
-  $('histDays').addEventListener('change', loadHistory);
+  $('histDays').addEventListener('change', function () { loadHistory(); loadStats(); });
   $('histKind').addEventListener('change', loadHistory);
   $('histAccount').addEventListener('change', loadHistory);
 
@@ -322,7 +335,9 @@
   // ---- 批量任务（全部签到 / 全部余额） ----
   var batchTimer = null;
   function startBatch(kind) {
-    api('POST', '/api/batch/start', { kind: kind }).then(function (r) {
+    var payload = { kind: kind };
+    if (state.filter) payload.platform = state.filter;
+    api('POST', '/api/batch/start', payload).then(function (r) {
       if (!r.json.ok) { toast(r.json.error || '启动失败'); return; }
       $('batchBar').style.display = '';
       $('batchFill').style.width = '0%';
