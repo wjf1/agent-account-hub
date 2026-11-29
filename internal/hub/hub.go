@@ -20,14 +20,16 @@ import (
 
 // Hub 是装配根。
 type Hub struct {
-	cfg   Config
-	reg   *provider.Registry
-	st    *store.Store
-	sched *scheduler.Scheduler
-	log   *slog.Logger
-	wb    *workbuddy.Provider
-	nm    *notify.Notifier
-	batch struct {
+	cfg       Config
+	reg       *provider.Registry
+	st        *store.Store
+	sched     *scheduler.Scheduler
+	log       *slog.Logger
+	wb        *workbuddy.Provider
+	nm        *notify.Notifier
+	thAlerted map[string]bool
+	thMu      sync.Mutex
+	batch     struct {
 		mu   sync.Mutex
 		seq  int
 		cur  *batchState
@@ -46,7 +48,7 @@ func New(cfg Config, log *slog.Logger) (*Hub, error) {
 	reg.Register(wb)
 	qp := qoder.New("")
 	reg.Register(qp)
-	h := &Hub{cfg: cfg, reg: reg, st: st, log: log, wb: wb, nm: notify.New(cfg.Webhook, log)}
+	h := &Hub{cfg: cfg, reg: reg, st: st, log: log, wb: wb, nm: notify.New(cfg.Webhook, log), thAlerted: map[string]bool{}}
 	if cfg.Doubao.Enabled {
 		reg.Register(doubao.New("", cfg.Doubao.CheckinEnabled))
 	}
@@ -233,6 +235,20 @@ func (h *Hub) RunTask(ctx context.Context, acc *store.Account, kind core.TaskKin
 	if kind == core.TaskCheckin || kind == core.TaskBalance {
 		if b, berr := p.Balance(ctx, acc.Credential); berr == nil && b != nil {
 			_ = h.st.RecordBalance(acc.ID, *b, time.Now())
+			// 额度阈值告警（每账号每日最多一次）。
+			if th, ok := h.cfg.Webhook.CreditThresholds[string(acc.Platform)]; ok && b.Total < th {
+				key := acc.ID + "|" + time.Now().Format("2006-01-02")
+				h.thMu.Lock()
+				done := h.thAlerted[key]
+				if !done {
+					h.thAlerted[key] = true
+				}
+				h.thMu.Unlock()
+				if !done {
+					h.nm.ThresholdAlert(acc.Platform, acc.Label, b.Total, th)
+					h.log.Info("额度低于阈值已告警", "account", acc.Label, "total", b.Total, "threshold", th)
+				}
+			}
 		}
 	}
 	return res, nil

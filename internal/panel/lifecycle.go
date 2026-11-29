@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/wjf1/agent-account-hub/internal/core"
 )
@@ -61,3 +62,71 @@ func trimLabel(s string) string {
 }
 
 var _ = core.TaskCheckin
+
+// apiHistory GET /api/history?days=7&account=&kind=：历史记录（时间倒序）。
+func (s *Server) apiHistory(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	days := atoiDefault(q.Get("days"), 7)
+	recs := s.h.Store().ListHistory(days, q.Get("account"), q.Get("kind"))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "records": recs, "count": len(recs)})
+}
+
+// historyExport GET /api/export/history.csv：CSV 导出。
+func (s *Server) historyExport(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	days := atoiDefault(q.Get("days"), 30)
+	recs := s.h.Store().ListHistory(days, q.Get("account"), q.Get("kind"))
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=history.csv")
+	_, _ = w.Write([]byte("\xef\xbb\xbf"))
+	_, _ = w.Write([]byte("time,label,platform,kind,status,message\n"))
+	for _, rec := range recs {
+		line := rec.At.Format("2006-01-02 15:04:05") + "," +
+			csvCell(rec.Label) + "," + string(rec.Platform) + "," + string(rec.Kind) + "," +
+			string(rec.Status) + "," + csvCell(rec.Message) + "\n"
+		_, _ = w.Write([]byte(line))
+	}
+}
+
+// setGroup PATCH /api/accounts/{id}/group。
+func (s *Server) setGroup(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Group string `json:"group"`
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, 4<<10))
+	if err != nil || json.Unmarshal(b, &body) != nil {
+		errJSON(w, http.StatusBadRequest, "请求体非法")
+		return
+	}
+	if err := s.h.Store().SetGroup(r.PathValue("id"), strings.TrimSpace(body.Group)); err != nil {
+		errJSON(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// atoiDefault 字符串转 int，失败用默认值。
+func atoiDefault(s string, def int) int {
+	if s == "" {
+		return def
+	}
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return def
+		}
+		n = n*10 + int(c-'0')
+	}
+	if n == 0 {
+		return def
+	}
+	return n
+}
+
+// csvCell CSV 单元格转义。
+func csvCell(s string) string {
+	if strings.ContainsAny(s, ",\"\n") {
+		return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
+	}
+	return s
+}

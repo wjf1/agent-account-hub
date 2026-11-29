@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### 新增
+- **签到/任务历史记录**：每次任务执行落一条结构化历史（时间/账号/类型/原因/状态/消息），滚动保留 90 天；`GET /api/history` 按天数 / 账号 / 类型筛选；面板「历史」弹窗（筛选下拉 + 分色列表）。
+- **额度阈值告警**：`webhook.credit_thresholds`（platform → 最低分），余额刷新后低于阈值触发告警，每账号每日最多一次防刷屏。
+- **账号分组**：Account.Group 字段 + 行内「分组」按钮（PATCH /group）+ 账号表分组列。
+- **CSV 导出**：`GET /api/export/history.csv`（UTF-8 BOM，Excel 兼容）。
+
+### 修复
+- 无
+
 ## [0.2.0] - 2026-11-29
 
 ### 新增

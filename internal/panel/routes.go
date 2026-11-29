@@ -33,6 +33,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/custom/services", s.customServices)
 	s.mux.HandleFunc("POST /api/custom/login", s.customLogin)
 	s.mux.HandleFunc("POST /api/sync", s.sync)
+	s.mux.HandleFunc("GET /api/history", s.apiHistory)
+	s.mux.HandleFunc("GET /api/export/history.csv", s.historyExport)
+	s.mux.HandleFunc("PATCH /api/accounts/{id}/group", s.setGroup)
 	s.mux.HandleFunc("GET /api/logs", s.logs)
 }
 

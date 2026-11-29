@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -25,6 +26,9 @@ type Config struct {
 	// feishu（飞书机器人）/ telegram（Telegram bot，URL 填完整 sendMessage 地址、
 	// Secret 填 chat_id）。
 	Format string `json:"format"`
+	// CreditThresholds 是各平台的积分最低阈值（platform → 最低值）；
+	// 余额刷新后低于阈值触发告警（每账号每日最多一次，防刷屏）。
+	CreditThresholds map[string]float64 `json:"credit_thresholds"`
 	// OnlyAlert 为 true 时只推送异常（session_dead / blocked / rate_limited / unknown），
 	// 不推送成功；为 false 时每次任务完成都推送。
 	OnlyAlert bool `json:"only_alert"`
@@ -110,6 +114,24 @@ func wrapBody(cfg Config, p Payload) ([]byte, error) {
 	default: // json
 		return json.Marshal(p)
 	}
+}
+
+// ThresholdAlert 推送额度低于阈值告警。
+func (n *Notifier) ThresholdAlert(platform core.Platform, label string, total, threshold float64) {
+	cfg := n.snapshot()
+	if !cfg.Enabled || cfg.URL == "" {
+		return
+	}
+	go n.sendWith(cfg, Payload{
+		Event: "credit_below_threshold", Platform: string(platform), Account: label,
+		Kind: "balance", Status: "alert",
+		Message: "积分 " + floatStr(total) + " 低于阈值 " + floatStr(threshold), At: time.Now(),
+	})
+}
+
+// floatStr 简洁数值格式。
+func floatStr(f float64) string {
+	return strconv.FormatFloat(f, 'f', -1, 64)
 }
 
 // isAlerting 判断状态是否值得告警。

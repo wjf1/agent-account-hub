@@ -16,6 +16,7 @@ type Account struct {
 	Region    core.Region   `json:"region"`
 	AccountID string        `json:"account_id"`
 	Label     string        `json:"label"`
+	Group     string        `json:"group,omitempty"`
 	Enabled   bool          `json:"enabled"`
 	CreatedAt time.Time     `json:"created_at"`
 	UpdatedAt time.Time     `json:"updated_at"`

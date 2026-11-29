@@ -22,6 +22,7 @@ type Store struct {
 	key       []byte
 	accounts  map[string]*Account
 	snapshots map[string][]Snapshot
+	hist      *historyStore
 }
 
 // Open 打开 dir 下的存储；不存在则初始化。master.key 不存在时生成新密钥（0600）。
@@ -45,6 +46,7 @@ func Open(dir string) (*Store, error) {
 	if err := s.loadSnapshots(); err != nil {
 		return nil, err
 	}
+	s.hist = loadHistory(dir)
 	return s, nil
 }
 

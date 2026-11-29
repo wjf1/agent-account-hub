@@ -126,6 +126,7 @@ type accountView struct {
 	Fails         int                               `json:"consecutive_fails"`
 	CredExpiresAt *time.Time                        `json:"cred_expires_at,omitempty"`
 	CredKind      string                            `json:"cred_kind,omitempty"`
+	Group         string                            `json:"group,omitempty"`
 	LastResults   map[core.TaskKind]core.TaskResult `json:"last_results,omitempty"`
 }
 
@@ -150,6 +151,7 @@ func toView(a *store.Account) accountView {
 		SessionDead: a.SessionDead, Fails: a.ConsecutiveFails,
 		LastResults: a.LastResult,
 		CredKind:    credKind(a),
+		Group:       a.Group,
 	}
 	if a.Credential != nil && !a.Credential.ExpiresAt.IsZero() {
 		t := a.Credential.ExpiresAt

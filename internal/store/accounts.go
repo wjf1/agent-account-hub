@@ -113,6 +113,19 @@ func (s *Store) SetEnabled(id string, enabled bool) error {
 	return s.flushAccounts()
 }
 
+// SetGroup 更新账号分组（空串=未分组）。
+func (s *Store) SetGroup(id, group string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return ErrNotFound
+	}
+	a.Group = group
+	a.UpdatedAt = time.Now()
+	return s.flushAccounts()
+}
+
 // SetLabel 更新账号备注名。
 func (s *Store) SetLabel(id, label string) error {
 	s.mu.Lock()
@@ -154,6 +167,10 @@ func (s *Store) RecordResult(id string, res core.TaskResult) error {
 	}
 	a.LastResult[res.Kind] = res
 	a.UpdatedAt = time.Now()
+	s.recordHistory(HistoryRecord{
+		At: res.At, Account: a.ID, Label: a.Label, Platform: a.Platform,
+		Kind: res.Kind, Reason: res.RawCode, Status: res.Status, Message: res.Message,
+	})
 	switch res.Status {
 	case core.StatusSuccess, core.StatusAlready:
 		a.ConsecutiveFails = 0

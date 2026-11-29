@@ -79,6 +79,10 @@ td.num{text-align:right}
 .cnum{width:70px;text-align:right;font-variant-numeric:tabular-nums}
 .legend{font-size:12px;color:var(--ink-3);margin-bottom:8px}
 .legend .seg{width:12px;height:10px;border-radius:2px;margin:0 4px 0 12px}
+.gtag{display:inline-block;padding:1px 7px;border-radius:4px;font-size:11px;background:#f0f2f5;color:var(--ink-2);border:1px solid var(--line)}
+.hist-row{display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--line);font-size:13px;font-variant-numeric:tabular-nums}
+.hist-row .ht{width:130px;color:var(--ink-3);flex:none}
+.hist-row .hl{width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
 </style>
 </head>
 <body>
@@ -118,13 +122,15 @@ td.num{text-align:right}
       <span id="accCount" class="mute"></span>
       <div class="tools">
         <button id="btnCredits" class="xs">积分总览</button>
+        <button id="btnHistory" class="xs">历史</button>
+        <a id="btnExport" class="xs" href="/api/export/history.csv?days=30" style="text-decoration:none">导出CSV</a>
         <button id="btnCheckinAll" class="xs">全部签到</button>
         <button id="btnBalanceAll" class="xs">全部余额</button>
       </div>
     </div>
     <table id="accTable">
       <thead><tr>
-        <th>平台</th><th>账号</th><th>状态</th><th class="num">积分</th><th>今日签到</th><th>最近余额</th><th>凭据</th><th>操作</th>
+        <th>平台</th><th>账号</th><th>分组</th><th>状态</th><th class="num">积分</th><th>今日签到</th><th>最近余额</th><th>凭据</th><th>操作</th>
       </tr></thead>
       <tbody id="accBody"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody>
     </table>
@@ -175,6 +181,18 @@ td.num{text-align:right}
     <textarea id="cfgText" spellcheck="false"></textarea>
     <div id="cfgState" class="state"></div>
     <button id="cfgSave">保存并热应用</button>
+  </div>
+</div>
+<div id="histVeil" class="veil" role="dialog" aria-modal="true" aria-labelledby="histTitle">
+  <div class="box" style="min-width:680px">
+    <button class="close" id="histClose" aria-label="关闭">✕</button>
+    <h3 id="histTitle">历史记录</h3>
+    <div style="display:flex;gap:8px;margin:8px 0">
+      <select id="histDays"><option value="1">今天</option><option value="7" selected>近 7 天</option><option value="30">近 30 天</option><option value="90">近 90 天</option></select>
+      <select id="histKind"><option value="">全部类型</option><option value="checkin">签到</option><option value="balance">余额</option><option value="keepalive">保活</option></select>
+      <select id="histAccount"><option value="">全部账号</option></select>
+    </div>
+    <div id="histBox" style="max-height:420px;overflow:auto"></div>
   </div>
 </div>
 <div id="toast"></div>
