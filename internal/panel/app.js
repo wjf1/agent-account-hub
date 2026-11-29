@@ -328,6 +328,10 @@
       renderDoubaoForm();
       return;
     }
+    if (platform === 'custom') {
+      renderCustomForm();
+      return;
+    }
     var region = platform === 'qoder-global' ? 'global' : 'cn';
     $('addBody').textContent = '正在发起' + (region === 'global' ? '国际版' : '中国版') + '授权…';
     api('POST', '/api/qoder/device/start?region=' + region).then(function (r) {
@@ -367,6 +371,35 @@
       state.textContent = (j.message || j.error || '未发现登录态');
     }).catch(function (e) { state.textContent = e.message; });
   }
+  function renderCustomForm() {
+    $('addBody').innerHTML = '<div class="add-hint">服务列表来自 config.json 的 custom_services 段。</div>' +
+      '<select id="addCustomSvc" style="width:100%;margin:6px 0"><option value="">加载中…</option></select>' +
+      '<textarea id="addCustomCred" placeholder="凭据（Bearer token 或 Cookie 串，按服务的 auth_style 注入）" style="width:100%;min-height:80px"></textarea>' +
+      '<button id="addCustomSubmit">校验并入池</button><div id="addCustomState" class="state"></div>';
+    api('GET', '/api/custom/services').then(function (r) {
+      var sel = document.getElementById('addCustomSvc');
+      sel.innerHTML = '';
+      (r.json.services || []).forEach(function (name) {
+        var o = document.createElement('option');
+        o.value = name; o.textContent = name;
+        sel.appendChild(o);
+      });
+      if (!sel.options.length) sel.innerHTML = '<option value="">（config.custom_services 为空）</option>';
+    });
+    document.getElementById('addCustomSubmit').addEventListener('click', function () {
+      var svc = document.getElementById('addCustomSvc').value;
+      var credText = document.getElementById('addCustomCred').value.trim();
+      var st = document.getElementById('addCustomState');
+      if (!svc || !credText) { st.textContent = '请选择服务并粘贴凭据'; return; }
+      st.textContent = '校验中…';
+      api('POST', '/api/custom/login', { service: svc, credential: credText }).then(function (r) {
+        var j = r.json;
+        if (j.ok) { toast('已入池: ' + (j.account_id || '')); addClose(); loadAll(); }
+        else st.textContent = j.error || '失败';
+      }).catch(function (e) { st.textContent = e.message; });
+    });
+  }
+
   function addDoubao() {
     var cookie = document.getElementById('addCookie').value.trim();
     var state = document.getElementById('addCookieState');
@@ -455,9 +488,36 @@
   }
   $('trendClose').addEventListener('click', function () { $('trendVeil').classList.remove('show'); });
 
+  // ---- 设置（config 在线编辑） ----
+  $('btnConfig').addEventListener('click', function () {
+    $('cfgVeil').classList.add('show');
+    $('cfgState').textContent = '加载中…';
+    api('GET', '/api/config').then(function (r) {
+      if (!r.json.ok) { $('cfgState').textContent = r.json.error || '加载失败'; return; }
+      $('cfgText').value = JSON.stringify(r.json.config, null, 2);
+      $('cfgState').textContent = '';
+    }).catch(function (e) { $('cfgState').textContent = e.message; });
+  });
+  $('cfgClose').addEventListener('click', function () { $('cfgVeil').classList.remove('show'); });
+  $('cfgSave').addEventListener('click', function () {
+    var cfgText = $('cfgText').value;
+    var cfgObj;
+    try { cfgObj = JSON.parse(cfgText); }
+    catch (e) { $('cfgState').textContent = 'JSON 解析失败: ' + e.message; return; }
+    $('cfgState').textContent = '保存中…';
+    api('POST', '/api/config', { config: cfgObj }).then(function (r) {
+      var j = r.json;
+      if (!j.ok) { $('cfgState').textContent = j.error || '保存失败'; return; }
+      $('cfgState').textContent = j.restart_required && j.restart_required.length
+        ? '已保存并热应用。以下字段需重启生效：' + j.restart_required.join('、')
+        : '已保存并全部热应用。';
+      $('cfgState').className = 'state res-ok';
+    }).catch(function (e) { $('cfgState').textContent = e.message; });
+  });
+
   // Esc 关闭弹窗。
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape') { addClose(); $('trendVeil').classList.remove('show'); $('creditsVeil').classList.remove('show'); }
+    if (ev.key === 'Escape') { addClose(); $('trendVeil').classList.remove('show'); $('creditsVeil').classList.remove('show'); $('cfgVeil').classList.remove('show'); }
   });
 
   if (key()) $('keyInput').value = key();

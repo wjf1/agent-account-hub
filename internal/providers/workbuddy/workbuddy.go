@@ -94,6 +94,7 @@ type balanceResp struct {
 
 // Provider 实现 provider.Provider。
 type Provider struct {
+	cfgMu  sync.Mutex
 	cfg    Config
 	client *http.Client
 	// realm 是该实例负责的地域；wb2api 的 overview 混合 cn / global 账号，
@@ -122,6 +123,29 @@ func New(baseURL, apiKey string, realm core.Region) *Provider {
 		realm:  realm,
 		gap:    3 * time.Second,
 	}
+}
+
+// UpdateConfig 热更新 wb2api 地址与 api_key。
+func (p *Provider) UpdateConfig(baseURL, apiKey string) {
+	p.cfgMu.Lock()
+	defer p.cfgMu.Unlock()
+	if baseURL != "" {
+		p.cfg.BaseURL = baseURL
+	}
+	p.cfg.APIKey = apiKey
+}
+
+// baseURL / apiKey 返回配置副本字段（热更新安全读）。
+func (p *Provider) baseURL() string {
+	p.cfgMu.Lock()
+	defer p.cfgMu.Unlock()
+	return p.cfg.BaseURL
+}
+
+func (p *Provider) apiKey() string {
+	p.cfgMu.Lock()
+	defer p.cfgMu.Unlock()
+	return p.cfg.APIKey
 }
 
 // ID 返回平台标识。
@@ -180,7 +204,7 @@ func realmOf(s string) core.Region {
 
 // do 发送带鉴权头的请求，处理 401 / 网络错误。
 func (p *Provider) do(ctx context.Context, method, path string, body []byte, out any) error {
-	u := p.cfg.BaseURL + path
+	u := p.baseURL() + path
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -190,8 +214,8 @@ func (p *Provider) do(ctx context.Context, method, path string, body []byte, out
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	if p.cfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+p.cfg.APIKey)
+	if key := p.apiKey(); key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

@@ -46,6 +46,57 @@ func todayCST(now time.Time) (day string, minOfDay int) {
 // maybeCheckin 判定并触发签到：每日首轮（计划时点 + 稳定抖动）与窗口补拉。
 // 返回本 tick 是否发出了签到任务。
 func (s *Scheduler) maybeCheckin(ctx context.Context, acc *store.Account, now time.Time) bool {
+	if len(s.cfg.CheckinTimes) > 1 {
+		return s.maybeCheckinMulti(ctx, acc, now)
+	}
+	return s.maybeCheckinSingle(ctx, acc, now)
+}
+
+// maybeCheckinMulti 多时段语义：按 CheckinTimes 顺序逐个时点尝试（各自带稳定抖动），
+// 签上即止（success / already 不再发后续时点）；blocked / session_dead 不再尝试。
+func (s *Scheduler) maybeCheckinMulti(ctx context.Context, acc *store.Account, now time.Time) bool {
+	day, minOfDay := todayCST(now)
+	s.mu.Lock()
+	if s.consumed == nil {
+		s.consumed = map[string]bool{}
+	}
+	s.mu.Unlock()
+	for i, ts := range s.cfg.EffectiveTimes() {
+		t := parseHHMM(ts)
+		if t < 0 {
+			continue
+		}
+		fire := t + s.jitterOf(acc.ID+"|"+strconv.Itoa(i))
+		if minOfDay < fire {
+			continue
+		}
+		key := acc.ID + "|" + day + "|" + strconv.Itoa(i)
+		s.mu.Lock()
+		done := s.consumed[key]
+		s.mu.Unlock()
+		if done {
+			continue
+		}
+		s.mu.Lock()
+		s.consumed[key] = true
+		s.mu.Unlock()
+		s.dispatch(ctx, acc, core.TaskCheckin, "slot-"+strconv.Itoa(i+1))
+		return true
+	}
+	return false
+}
+
+// terminalOKOrBlocked 判断今日签到是否已达终态。
+func terminalOKOrBlocked(acc *store.Account) bool {
+	r, ok := acc.LastResult[core.TaskCheckin]
+	if !ok {
+		return false
+	}
+	return r.Status.IsTerminalOK() || r.Status == core.StatusBlocked || r.Status == core.StatusSessionDead
+}
+
+// maybeCheckinSingle 单值语义（首轮 + 窗口补拉，行为与历史版本一致）。
+func (s *Scheduler) maybeCheckinSingle(ctx context.Context, acc *store.Account, now time.Time) bool {
 	day, minOfDay := todayCST(now)
 	target := parseHHMM(s.cfg.CheckinAt)
 	if target < 0 {

@@ -5,14 +5,22 @@
 ## [Unreleased]
 
 ### 新增
-- **Qoder 国际版适配器（P1-2）**：单 Provider 双 region（凭据自带 Region 路由 base）。CN 保持最小头；Intl 活动头带完整设备身份——必须来自官方 `runtime-info.exe` 真指纹（env 码 Intl=3/CN=0，找 `QODER_UMID_EXE` 或 `%LOCALAPPDATA%\Programs\Qoder*\resources\umid\`，缓存 10 分钟，无客户端降级为 os+hostname，绝不伪造 token/code）；Intl 授权 URL 无 redirect_uri/machine_id、nonce 为 32-hex（CN 带横线 uuid4）；Intl 额度 `/api/v2/quota/usage` 非 200 时降级 `/api/v1/me/usage`（snake_case）。面板「添加账号」支持 `?region=global`。
-- **豆包适配器（P3）**：Cookie 协议（必需 `sessionid`/`sessionid_ss`）；额度 `/alice/commerce/sale/subscription/quota/summary/`（百分比制，`%` 计价 + 会员到期时间）；保活 `GET /info/v2/` 只读探针 + Set-Cookie 滑动续期回写（仅 sessionid 族字段）；**签到为显式配置开关**（`doubao.checkin_enabled`，默认关——工作版无此玩法且平台风控最严），签到走 v3 状态判定 → landing 领取 → 回读确认三层。`710012001`→session_dead；`710010702`→blocked（不算故障）；429→rate_limited。
-- **`cmd/adddoubao` 入池工具**：贴 Cookie 入池 + 额度回读验证。
-- **hub 配置段 `doubao`**（`enabled` / `checkin_enabled`）。
+- **config 在线编辑**：面板「设置」弹窗 JSON 编辑 + `GET/POST /api/config`；敏感值（api_key / panel_key / webhook.secret）打码显示、保存时原值保留；`scheduler.*` / `webhook.*` / `workbuddy.*` 热生效（调度器 Reload 保留运行态、通知器热换配置、wb2api 地址/key 热更新），`listen / panel_key / data_dir / doubao.*` 返回需重启清单。
+- **多时段签到**：`scheduler.checkin_times` 数组——按时点顺序逐个尝试（各自稳定抖动），签上即止；单值 `checkin_at` 行为不变（首轮 + 窗口补拉）。
+- **通知模板**：`webhook.format` 支持 `json`（原样）/ `dingtalk`（钉钉机器人）/ `feishu`（飞书机器人）/ `telegram`（bot sendMessage，Secret 填 chat_id）。
+- **自定义平台适配器**：`config.custom_services` 定义长尾平台 HTTP 签到（method/url/headers/body + `{{credential}}` 占位 + auth_style + success_keyword + fail_keywords → blocked + credits_path 点路径取积分，支持数组索引）；面板「添加账号 → 自定义服务」下拉选服务贴凭据即可入池。
+- **死号复活**：`session_dead` 账号行内「复活」按钮——WorkBuddy 转发 wb2api `/revive` 后清本地标记，其它平台清标记恢复调度。
+
+### 新增（本轮稍早）
+- **凭据列 + 一键续期**：账号表「凭据」列（形态 + 剩余天数，≤3 天警示）；「续期」按钮（qoder RT 真实轮换，实测 +30 天）。
+- **积分总览弹窗**：套餐/赠送/其它堆叠构成条 + 60 天内到期日历。
+- **备注编辑**：行内「备注」→ PATCH label。
+- **Webhook 通知**（见上轮）：only_alert 异常即报。
+- **部署脚本 / README 双语与截图**（见上轮）。
 
 ### 修复
-- Intl 活动头的 hostname 在「有真指纹」分支内才设置，降级形态（os+hostname）缺 hostname——已修为 os+hostname 无条件、身份三件只在有真指纹时补。
-- Qoder 测试补齐双 region 断言（CN nonce 带横线 / Intl 32-hex、CN 最小头不含 cosy-machine*、Intl 降级与完整两形态）。
+- 批量任务接收 HTTP 请求 context 导致 handler 返回后批次瞬间假完成——批量生命周期改为独立 Background。
+- Intl 活动头降级形态缺 hostname；`extractPath` 支持数组索引段。
 
 ### 新增（本轮稍早）
 - **Webhook 通知**：任务完成推送（默认 `only_alert` 只报异常：session_dead / blocked / rate_limited / unknown）；通用 JSON POST + `X-Notify-Secret` 头；异步发送、失败仅记日志，绝不阻塞签到主流程。

@@ -18,12 +18,13 @@ import (
 
 // Config 是调度配置。
 type Config struct {
-	CheckinAt          string `json:"checkin_at"`           // 每日签到时点 "HH:MM"（东八区）
-	BalanceAt          string `json:"balance_at"`           // 每日余额刷新时点
-	BalanceIntervalMin int    `json:"balance_interval_min"` // 余额刷新间隔（分钟），0=只刷一次
-	JitterMax          int    `json:"jitter_max"`           // 时点抖动上限（分钟）
-	CatchUpGapMin      int    `json:"catchup_gap_min"`      // 窗口补拉间隔（分钟）
-	CatchUpRounds      int    `json:"catchup_rounds"`       // 窗口补拉最大轮数
+	CheckinAt          string   `json:"checkin_at"`           // 每日签到时点 "HH:MM"（东八区）；被 checkin_times 覆盖
+	CheckinTimes       []string `json:"checkin_times"`        // 多时段：按时点顺序逐个尝试，签上即止；空则退回单值
+	BalanceAt          string   `json:"balance_at"`           // 每日余额刷新时点
+	BalanceIntervalMin int      `json:"balance_interval_min"` // 余额刷新间隔（分钟），0=只刷一次
+	JitterMax          int      `json:"jitter_max"`           // 时点抖动上限（分钟）
+	CatchUpGapMin      int      `json:"catchup_gap_min"`      // 窗口补拉间隔（分钟）
+	CatchUpRounds      int      `json:"catchup_rounds"`       // 窗口补拉最大轮数
 }
 
 // DefaultConfig 返回默认调度配置。
@@ -36,6 +37,14 @@ func DefaultConfig() Config {
 		CatchUpGapMin:      10,
 		CatchUpRounds:      6,
 	}
+}
+
+// EffectiveTimes 返回生效的签到时点列表（多值优先，回退单值）。
+func (c Config) EffectiveTimes() []string {
+	if len(c.CheckinTimes) > 0 {
+		return c.CheckinTimes
+	}
+	return []string{c.CheckinAt}
 }
 
 // normalize 补齐未设置的字段。注意 0 对 JitterMax / BalanceIntervalMin /
@@ -97,6 +106,8 @@ type Scheduler struct {
 	lastBalance map[string]time.Time
 	// 上次快照清理时间。
 	lastPrune time.Time
+	// 多时段签到已消费的时点（id|day|slot → true）。
+	consumed map[string]bool
 	// 正在执行的账号，保证单账号串行。
 	inflight map[string]bool
 }
@@ -120,8 +131,16 @@ func New(cfg Config, reg *provider.Registry, st *store.Store, runner Runner, log
 		catchup:     map[string]catchupState{},
 		lastBalance: map[string]time.Time{},
 		lastPrune:   time.Now(),
+		consumed:    map[string]bool{},
 		inflight:    map[string]bool{},
 	}
+}
+
+// Reload 热替换调度配置（保留 jitter / 已发标记等运行态；下次 onTick 生效）。
+func (s *Scheduler) Reload(cfg Config) {
+	s.mu.Lock()
+	s.cfg = cfg.normalize()
+	s.mu.Unlock()
 }
 
 // SetLogger 替换日志器。

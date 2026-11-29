@@ -37,6 +37,10 @@ var dynamicIDs = map[string]bool{
 	"addCookieState":  true,
 	"addImportBtn":    true,
 	"addImportState":  true,
+	"addCustomSvc":    true,
+	"addCustomSubmit": true,
+	"addCustomCred":   true,
+	"addCustomState":  true,
 }
 
 // TestAppJSIDsExist 断言 app.js 里 getElementById 引用的 id 都在 index.html 里存在

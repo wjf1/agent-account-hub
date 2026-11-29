@@ -28,6 +28,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/batch/start", s.batchStart)
 	s.mux.HandleFunc("POST /api/batch/stop", s.batchStop)
 	s.mux.HandleFunc("GET /api/batch/status", s.batchStatus)
+	s.mux.HandleFunc("GET /api/config", s.configGet)
+	s.mux.HandleFunc("POST /api/config", s.configSave)
+	s.mux.HandleFunc("GET /api/custom/services", s.customServices)
+	s.mux.HandleFunc("POST /api/custom/login", s.customLogin)
 	s.mux.HandleFunc("POST /api/sync", s.sync)
 	s.mux.HandleFunc("GET /api/logs", s.logs)
 }

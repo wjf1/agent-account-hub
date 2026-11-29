@@ -10,6 +10,7 @@ import (
 	"github.com/wjf1/agent-account-hub/internal/core"
 	"github.com/wjf1/agent-account-hub/internal/notify"
 	"github.com/wjf1/agent-account-hub/internal/provider"
+	"github.com/wjf1/agent-account-hub/internal/providers/custom"
 	"github.com/wjf1/agent-account-hub/internal/providers/doubao"
 	"github.com/wjf1/agent-account-hub/internal/providers/qoder"
 	"github.com/wjf1/agent-account-hub/internal/providers/workbuddy"
@@ -48,6 +49,9 @@ func New(cfg Config, log *slog.Logger) (*Hub, error) {
 	h := &Hub{cfg: cfg, reg: reg, st: st, log: log, wb: wb, nm: notify.New(cfg.Webhook, log)}
 	if cfg.Doubao.Enabled {
 		reg.Register(doubao.New("", cfg.Doubao.CheckinEnabled))
+	}
+	if len(cfg.Custom) > 0 {
+		reg.Register(custom.New(cfg.Custom))
 	}
 	qp.SetSaver(qoderSaver{h: h})
 	h.sched = scheduler.New(cfg.Scheduler, reg, st, h, log)
@@ -90,6 +94,9 @@ func (h *Hub) Start(ctx context.Context) {
 	}
 	h.sched.Start(ctx)
 }
+
+// CurrentConfig 返回当前配置副本（面板编辑用）。
+func (h *Hub) CurrentConfig() Config { return h.cfg }
 
 // RenewAccount 强制续期账号凭据（qoder 真续期；代理/Cookie 模式由各 Provider 自行解释）。
 func (h *Hub) RenewAccount(ctx context.Context, id string) (string, error) {

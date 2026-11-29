@@ -24,11 +24,12 @@ type Server struct {
 	loopOnly bool
 	mux      *http.ServeMux
 	logBuf   *ringLog
+	cfgPath  string
 }
 
 // New 创建面板服务。
 func New(h *hub.Hub, panelKey, listen string) *Server {
-	s := &Server{h: h, key: panelKey, logBuf: newRingLog(500)}
+	s := &Server{h: h, key: panelKey, logBuf: newRingLog(500), cfgPath: "config.json"}
 	_, port, _ := net.SplitHostPort(listen)
 	host, _, _ := net.SplitHostPort(listen)
 	if host == "" || host == "127.0.0.1" || host == "localhost" || host == "::1" {

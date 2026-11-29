@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/wjf1/agent-account-hub/internal/notify"
+	"github.com/wjf1/agent-account-hub/internal/providers/custom"
 	"github.com/wjf1/agent-account-hub/internal/scheduler"
 )
 
@@ -26,6 +27,10 @@ type DoubaoConfig struct {
 	CheckinEnabled bool `json:"checkin_enabled"` // 显式开启签到（个人账号）
 }
 
+// CustomService 是自定义签到服务定义（实为 custom.Service 的别名，
+// 保证 config 形状与 Provider 侧单一事实来源）。
+type CustomService = custom.Service
+
 // Config 是 hub 总配置。
 type Config struct {
 	Listen    string           `json:"listen"` // 监听地址，默认 127.0.0.1:7870
@@ -35,6 +40,7 @@ type Config struct {
 	WorkBuddy WorkBuddyConfig  `json:"workbuddy"`
 	Webhook   notify.Config    `json:"webhook"`
 	Doubao    DoubaoConfig     `json:"doubao"`
+	Custom    []CustomService  `json:"custom_services"`
 }
 
 // DefaultConfig 返回默认配置。

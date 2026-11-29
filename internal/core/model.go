@@ -12,6 +12,7 @@ const (
 	PlatformWorkBuddy Platform = "workbuddy"
 	PlatformQoder     Platform = "qoder"
 	PlatformDoubao    Platform = "doubao"
+	PlatformCustom    Platform = "custom" // 自定义签到服务（config.custom_services）
 )
 
 // Region 标识平台的地域版本。同一平台的不同地域在接口基址、

@@ -11,6 +11,7 @@ import (
 
 	"github.com/wjf1/agent-account-hub/internal/core"
 	"github.com/wjf1/agent-account-hub/internal/provider"
+	"github.com/wjf1/agent-account-hub/internal/providers/custom"
 	"github.com/wjf1/agent-account-hub/internal/providers/doubao"
 	"github.com/wjf1/agent-account-hub/internal/providers/qoder"
 	"github.com/wjf1/agent-account-hub/internal/store"
@@ -200,5 +201,53 @@ func (s *Server) doubaoLogin(w http.ResponseWriter, r *http.Request) {
 	if _, berr := dp.Balance(r.Context(), cred); berr != nil {
 		s.logBuf.add("WARN", "豆包账号额度回读失败（可在面板重试）: "+berr.Error())
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "account_id": cred.AccountID, "id": aid})
+}
+
+// customServices GET /api/custom/services：自定义服务名列表。
+func (s *Server) customServices(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.h.Registry().Get(core.PlatformCustom)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "services": []string{}})
+		return
+	}
+	cp, cok := p.(*custom.Provider)
+	if !cok {
+		errJSON(w, http.StatusInternalServerError, "provider 类型断言失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "services": cp.Services()})
+}
+
+// customLogin POST /api/custom/login。
+func (s *Server) customLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Service    string `json:"service"`
+		Credential string `json:"credential"`
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, 32<<10))
+	if err != nil || json.Unmarshal(b, &body) != nil {
+		errJSON(w, http.StatusBadRequest, "请求体非法")
+		return
+	}
+	p, ok := s.h.Registry().Get(core.PlatformCustom)
+	if !ok {
+		errJSON(w, http.StatusNotImplemented, "custom provider 未启用（config.custom_services 非空）")
+		return
+	}
+	cp := p.(*custom.Provider)
+	cred, lerr := cp.Login(r.Context(), "service", map[string]string{
+		"service": body.Service, "credential": body.Credential,
+	}, nil)
+	if lerr != nil {
+		errJSON(w, http.StatusBadRequest, lerr.Error())
+		return
+	}
+	aid, serr := s.saveCred(cred, "自定义 ")
+	if serr != nil {
+		errJSON(w, http.StatusInternalServerError, "入池失败: "+serr.Error())
+		return
+	}
+	s.logBuf.add("INFO", "自定义服务账号已入池 [service="+body.Service+"]")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "account_id": cred.AccountID, "id": aid})
 }

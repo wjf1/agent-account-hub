@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/wjf1/agent-account-hub/internal/core"
@@ -19,6 +21,10 @@ type Config struct {
 	Enabled bool   `json:"enabled"`
 	URL     string `json:"url"`    // 通用 JSON POST 接收端（钉钉/飞书自定义机器人均可适配）
 	Secret  string `json:"secret"` // 放在 X-Notify-Secret 头，接收端自行校验；可为空
+	// Format 决定接收端的消息包装：json（原样 Payload）/ dingtalk（钉钉机器人）/
+	// feishu（飞书机器人）/ telegram（Telegram bot，URL 填完整 sendMessage 地址、
+	// Secret 填 chat_id）。
+	Format string `json:"format"`
 	// OnlyAlert 为 true 时只推送异常（session_dead / blocked / rate_limited / unknown），
 	// 不推送成功；为 false 时每次任务完成都推送。
 	OnlyAlert bool `json:"only_alert"`
@@ -42,9 +48,24 @@ type Payload struct {
 
 // Notifier 推送任务结果。
 type Notifier struct {
+	mu  sync.Mutex
 	cfg Config
 	hc  *http.Client
 	log *slog.Logger
+}
+
+// UpdateConfig 热更新通知配置。
+func (n *Notifier) UpdateConfig(cfg Config) {
+	n.mu.Lock()
+	n.cfg = cfg
+	n.mu.Unlock()
+}
+
+// snapshot 返回配置副本（热更新安全读）。
+func (n *Notifier) snapshot() Config {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cfg
 }
 
 // New 创建通知器；未启用时返回的实例所有方法为空操作。
@@ -53,14 +74,15 @@ func New(cfg Config, log *slog.Logger) *Notifier {
 }
 
 // Enabled 返回是否启用。
-func (n *Notifier) Enabled() bool { return n.cfg.Enabled && n.cfg.URL != "" }
+func (n *Notifier) Enabled() bool { c := n.snapshot(); return c.Enabled && c.URL != "" }
 
 // TaskDone 推送一次任务结果。仅在启用且（非 only_alert 或结果异常）时真正发送。
 func (n *Notifier) TaskDone(platform core.Platform, label string, res *core.TaskResult) {
-	if !n.Enabled() || res == nil {
+	cfg := n.snapshot()
+	if !cfg.Enabled || cfg.URL == "" || res == nil {
 		return
 	}
-	if n.cfg.OnlyAlert && !isAlerting(res.Status) {
+	if cfg.OnlyAlert && !isAlerting(res.Status) {
 		return
 	}
 	p := Payload{
@@ -72,7 +94,22 @@ func (n *Notifier) TaskDone(platform core.Platform, label string, res *core.Task
 		Message:  res.Message,
 		At:       res.At,
 	}
-	go n.send(p) // 异步：不阻塞调度器
+	go n.sendWith(cfg, p) // 异步：不阻塞调度器
+}
+
+// wrapBody 按接收端格式包装消息。
+func wrapBody(cfg Config, p Payload) ([]byte, error) {
+	text := "[" + p.Platform + "] " + p.Account + " " + p.Kind + " " + p.Status + ": " + p.Message
+	switch cfg.Format {
+	case "dingtalk":
+		return json.Marshal(map[string]any{"msgtype": "text", "text": map[string]string{"content": text}})
+	case "feishu":
+		return json.Marshal(map[string]any{"msg_type": "text", "content": map[string]string{"text": text}})
+	case "telegram":
+		return json.Marshal(map[string]any{"chat_id": cfg.Secret, "text": text})
+	default: // json
+		return json.Marshal(p)
+	}
 }
 
 // isAlerting 判断状态是否值得告警。
@@ -84,8 +121,8 @@ func isAlerting(s core.Status) bool {
 	return false
 }
 
-// send 发送一条通知（带 secret 头），失败只记日志。
-func (n *Notifier) send(p Payload) {
+// sendWith 发送一条通知（带 secret 头），失败只记日志。
+func (n *Notifier) sendWith(cfg Config, p Payload) {
 	body, err := json.Marshal(p)
 	if err != nil {
 		return
@@ -97,8 +134,17 @@ func (n *Notifier) send(p Payload) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if n.cfg.Secret != "" {
-		req.Header.Set("X-Notify-Secret", n.cfg.Secret)
+	body, berr := wrapBody(cfg, p)
+	if berr != nil {
+		n.log.Warn("webhook 消息包装失败", "err", berr)
+		return
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.ContentLength = int64(len(body))
+	if cfg.Format == "telegram" {
+		// Telegram 不认自定义头，chat_id 走 body。
+	} else if cfg.Secret != "" {
+		req.Header.Set("X-Notify-Secret", cfg.Secret)
 	}
 	resp, err := n.hc.Do(req)
 	if err != nil {
