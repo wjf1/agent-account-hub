@@ -5,7 +5,7 @@
 ## 1. 项目概况与当前状态
 
 - **定位**：多平台 AI 编程工具**账号池网关**——统一管理 WorkBuddy / Qoder / 豆包的账号，做积分签到、余额巡检、凭据保活与任务调度。**不做推理**，推理仍走各平台自己的网关。
-- **当前版本**：`0.2.1`（SSOT = `internal/version` 包，面板与 API 同步显示；tag `v0.2.1`）。
+- **当前版本**：`0.2.2`（SSOT = `internal/version` 包，面板与 API 同步显示；tag `v0.2.2`）。
 - **仓库**：`https://github.com/wjf1/agent-account-hub`（**PUBLIC**，MIT，已推 main；本地 `F:\AI\agent-account-hub`）。门面五件套齐（双语 description / 10 topics / LICENSE / 双语 README 互链）。
 - **运行环境**：Windows 10.0.26200，Go **1.27.4**（`go.mod` 的 `toolchain` 钉死，含标准库安全补丁）。默认监听 `127.0.0.1:7870`。
 - **生产状态**：**未部署**。P0 本地冒烟通过（13 账号同步 + 余额链路 + 浏览器走查）；P1-1 Qoder CN 适配器代码与测试完成，**真实验证阻塞在需要 Qoder 账号**（PAT 最简单）。上游 wb2api（`127.0.0.1:7863`）是生产实例，不受本仓库影响。

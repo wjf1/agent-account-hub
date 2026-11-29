@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-29
 ## [0.2.1] - 2026-11-29
 
 ### 新增
@@ -136,7 +137,8 @@
 - 工具链由 `go.mod` 的 `toolchain` 钉在 **go1.27.4**：govulncheck 在 1.27.0 下报 11 个标准库漏洞（GO-2026-6605/6607/6608/6610/6611/6612/6613/6617、GO-2026-6809、GO-2026-6859 等），钉版本后 `No vulnerabilities found`。
 - 前端 `id` 全局唯一性、`app.js` 引用的 `id` 存在性、无内联事件处理器三项作为测试门禁（`frontend_test.go`）。
 
-[Unreleased]: https://github.com/wjf1/agent-account-hub/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/wjf1/agent-account-hub/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/wjf1/agent-account-hub/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/wjf1/agent-account-hub/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/wjf1/agent-account-hub/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wjf1/agent-account-hub/releases/tag/v0.1.0

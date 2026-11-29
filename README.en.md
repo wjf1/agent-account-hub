@@ -4,7 +4,7 @@
 
 > Unified management for AI coding tool accounts (WorkBuddy / Qoder / Doubao): credit check-ins, balance patrol, credential keep-alive, task scheduling. **Accounts only, no inference** — inference keeps going through each platform's own gateway.
 
-![Version](https://img.shields.io/badge/version-0.2.1-blue) ![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8) ![License](https://img.shields.io/badge/License-MIT-green)
+![Version](https://img.shields.io/badge/version-0.2.2-blue) ![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8) ![License](https://img.shields.io/badge/License-MIT-green)
 
 Multi-platform account pool · unified check-in / credits / keep-alive · single binary · web panel
 
