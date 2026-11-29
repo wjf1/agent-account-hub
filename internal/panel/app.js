@@ -132,6 +132,7 @@
 
   function renderOverview(j) {
     var k = j.kpi || {};
+    if (j.version) { var vb = document.getElementById("verBadge"); vb.textContent = "v" + j.version; vb.title = "当前运行版本"; }
     $('kTotal').textContent = k.total || 0;
     $('kReady').textContent = k.ready || 0;
     $('kChecked').textContent = k.checked_today || 0;

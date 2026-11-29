@@ -4,6 +4,29 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
+### 新增
+- **签到成功率统计**：`GET /api/stats?days=N`（按平台×类型：总数/成功/失败/成功率），历史弹窗顶部统计徽章。
+- **邮件通知通道**：`webhook.email` SMTP 配置（465 隐式 TLS 手写握手 / 587 STARTTLS 走 net/smtp），与 webhook 并行异步发送；**Ethereal 实测 33 封发送 0 失败**。
+- **批量任务过滤**：`POST /api/batch/start` 支持 `platform` / `group` 参数，面板「全部签到/余额」跟随当前平台筛选。
+- **账号分组**：`Group` 字段 + 行内「分组」按钮（PATCH /group）+ 账号表分组列。
+- **签到/任务历史记录**：90 天滚动 + `GET /api/history` 按天/账号/类型筛选 + 面板「历史」弹窗。
+- **额度阈值告警**：`webhook.credit_thresholds`（platform→最低分），余额刷新后低于阈值告警（每账号每日一次去重）。
+- **CSV 导出**：`GET /api/export/history.csv`（UTF-8 BOM）。
+- **版本信息展示**：`/api/overview` 与 `/healthz` 返回 version，面板标题栏显示运行版本徽章。
+
+### 修复
+- 豆包 balance 空回执导致 `hub.RunTask` 解引用 panic（进程退出）。
+- `ThresholdAlert` 漏发邮件通道；邮件发送成功无日志（实测不可观测）。
+- 面板热应用写盘路径随 cwd 漂移（panel.New 改收绝对 cfgPath）。
+- 非 Windows 构建的未使用 import 与测试文件缺 build tag（Linux vet 失败）。
+
+### 文档
+- README 双语同步全部能力；config.example.json 补 crons/email 示例段。
+
+[正文对比链接见文末。v0.2.0 的完整变更见 [0.2.0] 段。]
+
 ## [Unreleased]
 
 ### 新增
@@ -113,6 +136,7 @@
 - 工具链由 `go.mod` 的 `toolchain` 钉在 **go1.27.4**：govulncheck 在 1.27.0 下报 11 个标准库漏洞（GO-2026-6605/6607/6608/6610/6611/6612/6613/6617、GO-2026-6809、GO-2026-6859 等），钉版本后 `No vulnerabilities found`。
 - 前端 `id` 全局唯一性、`app.js` 引用的 `id` 存在性、无内联事件处理器三项作为测试门禁（`frontend_test.go`）。
 
-[Unreleased]: https://github.com/wjf1/agent-account-hub/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/wjf1/agent-account-hub/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/wjf1/agent-account-hub/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/wjf1/agent-account-hub/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wjf1/agent-account-hub/releases/tag/v0.1.0

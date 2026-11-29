@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/wjf1/agent-account-hub/internal/core"
+	"github.com/wjf1/agent-account-hub/internal/version"
 )
 
 // routes 注册路由。
@@ -42,7 +43,7 @@ func (s *Server) routes() {
 
 // healthz 探活。
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "time": time.Now()})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version.Version, "time": time.Now()})
 }
 
 // index 返回页面。
@@ -83,7 +84,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true,
+		"ok":      true,
+		"version": version.Version,
 		"kpi": map[string]any{
 			"total": len(accs), "ready": ready, "session_dead": dead,
 			"cooldown": cooldown, "checked_today": checked, "credits": credits,

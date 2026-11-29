@@ -16,10 +16,11 @@ import (
 
 	"github.com/wjf1/agent-account-hub/internal/hub"
 	"github.com/wjf1/agent-account-hub/internal/panel"
+	versionpkg "github.com/wjf1/agent-account-hub/internal/version"
 )
 
-// version 是当前版本号（与 CHANGELOG / tag 对齐）。
-const version = "0.2.0"
+// version 从 internal/version 统一读取（面板 API 与前端徽章共用）。
+var version = versionpkg.Version
 
 func main() {
 	cfgPath := flag.String("config", "config.json", "配置文件路径")
