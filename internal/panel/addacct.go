@@ -146,18 +146,13 @@ func (s *Server) doubaoImportLocal(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusInternalServerError, "provider 类型断言失败")
 		return
 	}
-	cookies, err := doubao.ImportLocal()
-	if err != nil {
-		errJSON(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if len(cookies) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "imported": 0,
-			"message": "本机候选 Cookie 库（豆包客户端 / Chrome / Edge / Brave）中没有发现豆包登录态；请先在其中任一端登录豆包，或改用手动粘贴。"})
+	res := doubao.ImportLocal()
+	if len(res.Cookies) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "imported": 0, "message": res.Message})
 		return
 	}
 	imported := 0
-	for _, ck := range cookies {
+	for _, ck := range res.Cookies {
 		cred, lerr := dp.Login(r.Context(), "cookie", map[string]string{"cookie": ck}, nil)
 		if lerr != nil {
 			continue
@@ -167,7 +162,7 @@ func (s *Server) doubaoImportLocal(w http.ResponseWriter, r *http.Request) {
 			s.logBuf.add("INFO", "豆包账号已从本机 Cookie 库导入 [account="+cred.AccountID+"]")
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "imported": imported, "found": len(cookies)})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "imported": imported, "found": len(res.Cookies)})
 }
 
 // doubaoLogin POST /api/doubao/login {"cookie": "..."}：校验 Cookie 并入池。

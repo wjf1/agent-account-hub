@@ -12,6 +12,7 @@ import (
 	"fmt"
 	_ "modernc.org/sqlite"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -68,17 +69,53 @@ func unsafeSlice(p *byte, n uint32) []byte {
 }
 
 // importLocal 从本机候选 Cookie 库自动发现豆包登录态。
-// 返回发现的账号列表（Cookie 串），找不到返回空。
-func importLocal() ([]string, error) {
+// 被运行中的程序独占锁定的库归入提示信息（Windows 无法绕过共享检查）。
+func importLocal() *ImportResult {
 	var accounts []string
+	var locked []string
 	for _, st := range cookieStores() {
 		cookie, err := readSessionCookie(st)
-		if err != nil || cookie == "" {
+		if err != nil {
+			if strings.Contains(err.Error(), "being used by another process") {
+				locked = append(locked, shortStore(st.db))
+			}
 			continue
 		}
-		accounts = append(accounts, cookie)
+		if cookie != "" {
+			accounts = append(accounts, cookie)
+		}
 	}
-	return accounts, nil
+	res := &ImportResult{Cookies: accounts}
+	switch {
+	case len(accounts) > 0:
+		res.Message = fmt.Sprintf("发现 %d 个豆包登录态", len(accounts))
+	case len(locked) > 0:
+		res.Message = "候选库被运行中的程序锁定（" + strings.Join(locked, "、") +
+			"）。推荐：在 Edge 浏览器打开 www.doubao.com 登录豆包后回来点「从本机自动导入」" +
+			"（Edge 未运行时其 Cookie 库可自由读取）；或关闭列出的程序后重试。"
+	default:
+		res.Message = "本机候选 Cookie 库（豆包客户端 / Chrome / Edge / Brave）中没有豆包登录态；"
+	}
+	return res
+}
+
+// shortStore 从库路径提取可读名（豆包/Chrome/Edge/Brave + Profile）。
+func shortStore(db string) string {
+	d := filepath.Dir(filepath.Dir(db)) // .../Default/Network
+	prof := filepath.Base(d)
+	app := "?"
+	up := strings.ToLower(db)
+	switch {
+	case strings.Contains(up, "doubao"):
+		app = "豆包客户端"
+	case strings.Contains(up, "chrome"):
+		app = "Chrome"
+	case strings.Contains(up, "edge"):
+		app = "Edge"
+	case strings.Contains(up, "brave"):
+		app = "Brave"
+	}
+	return app + "(" + prof + ")"
 }
 
 // readSessionCookie 从单个库读取豆包 sessionid 集合，拼成 Cookie 串。

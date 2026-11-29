@@ -10,6 +10,12 @@ import (
 // sharedClient 共享连接池。
 var sharedClient = &http.Client{Timeout: 20 * time.Second}
 
+// ImportResult 是本机导入的 structured 结果。
+type ImportResult struct {
+	Cookies []string // 发现的 Cookie 串（可能多个账号）
+	Message string   // 人类可读状态（含锁定提示）
+}
+
 // credentialView 是一次任务执行期间的 Cookie 运行视图：
 // cookie 为当前值，cookieNew 由保活回写（Run 落到 Secret）。
 type credentialView struct {
