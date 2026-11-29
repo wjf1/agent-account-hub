@@ -5,10 +5,11 @@
 ## 1. 项目概况与当前状态
 
 - **定位**：多平台 AI 编程工具**账号池网关**——统一管理 WorkBuddy / Qoder / 豆包的账号，做积分签到、余额巡检、凭据保活与任务调度。**不做推理**，推理仍走各平台自己的网关。
-- **当前版本**：`0.1.0`（`cmd/hub/main.go` 的 `version` 常量）。**未发 Tag**，P0 刚完成首次本地验证。
-- **仓库**：`F:\AI\agent-account-hub`（本地，**尚未 git init / 推 GitHub**）。目标仓库 `wjf1/agent-account-hub`。
+- **当前版本**：`0.1.0`（`cmd/hub/main.go` 的 `version` 常量）。**未发 Tag**。
+- **仓库**：`https://github.com/wjf1/agent-account-hub`（**PUBLIC**，MIT，已推 main；本地 `F:\AI\agent-account-hub`）。门面五件套齐（双语 description / 10 topics / LICENSE / 双语 README 互链）。
 - **运行环境**：Windows 10.0.26200，Go **1.27.4**（`go.mod` 的 `toolchain` 钉死，含标准库安全补丁）。默认监听 `127.0.0.1:7870`。
-- **生产状态**：**未部署**。冒烟用的临时实例已关闭。上游 wb2api（`127.0.0.1:7863`，`F:\AI\wb2api-panel-v1.13.0-windows-amd64\`）是生产实例，不受本仓库影响。
+- **生产状态**：**未部署**。P0 本地冒烟通过（13 账号同步 + 余额链路 + 浏览器走查）；P1-1 Qoder CN 适配器代码与测试完成，**真实验证阻塞在需要 Qoder 账号**（PAT 最简单）。上游 wb2api（`127.0.0.1:7863`）是生产实例，不受本仓库影响。
+- **提交历史**：`a104d22` P0 骨架 → `63353eb` P1-1 Qoder CN。
 
 ## 2. 技术栈与运行基线
 
@@ -25,7 +26,8 @@ internal/core/        model.go：Platform / Region / TaskKind / Status 七态 / 
 internal/provider/    provider.go：Provider 接口（Login/Refresh/Run/Balance）+ Registry
 internal/providers/
   workbuddy/          代理模式：HTTP 调 wb2api /panel/api/*，不持有 WorkBuddy 凭据
-  qoder/ doubao/      预留目录，P1/P3 填充
+  qoder/              中国版原生协议：const/client/auth/checkin/quota/run/qoder 六文件
+  doubao/             预留目录，P3 填充
 internal/scheduler/   scheduler.go（Config/状态）、loop.go（启停/主循环/dispatch）、plan.go（首轮+补拉+余额判定）
 internal/store/       model.go / store.go（Open/flush）/ accounts.go（CRUD）/ crypto.go（AES-GCM + 原子写）
 internal/hub/         config.go / hub.go（Runner 实现、SyncWorkBuddy）
@@ -45,9 +47,33 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 - **推理与账号分离**：hub 不碰推理流量，magpie 的 wb2api provider 可保留也可移除，与 hub 无关。
 - **调度器与 Hub 解耦**：调度器通过 `Runner` 接口调 Hub，测试用桩替换。
 
-## 4. 最近一轮变更与交付成果（P0，2026-11-29）
+## 4. 最近一轮变更与交付成果（P1-1 Qoder CN，2026-11-29）
 
 ### 4.0 本轮总结
+
+Qoder 中国版适配器完成（代码 + httptest 测试全绿，提交 `63353eb`），**真实验证阻塞在需要 Qoder 账号**。
+
+| 文件 | 要点 |
+|---|---|
+| `providers/qoder/const.go` | 常量：CN base / client_id / 路径 / 最小头规格 / 会话死标记 |
+| `providers/qoder/client.go` | HTTP 客户端（base 可注入测试）、活动平台最小头、`{"data":...}` 包裹兼容、四种 token 字段名归一 |
+| `providers/qoder/auth.go` | PAT exchange（`pt-`→`jt-`）、PKCE 设备流（verifier64/S256/nonce + 授权 URL + 10min 轮询，404/202=pending）、refreshTokens（`drt-`→deviceToken / `jrt-`→jobToken） |
+| `providers/qoder/checkin.go` | campaign 分类（UTC+8 10:00 轮次、VIEW_DETAILS 降级兼容、非 CREDITS 跳过）、claim 七态映射、空列表重试 2 次、claim 间隔 ≥1s |
+| `providers/qoder/quota.go` | `/api/v2/quota/usage` 归一：userQuota+addOnQuota+可用 dedicatedPackages，永不过期占位（253402214400000）剔除 |
+| `providers/qoder/qoder.go` | Provider 装配：per-account 串行锁、`ensureFresh`（到期前 2min 续期）、`CredentialSaver` 回调（RT 一次性消费，写回失败即上抛） |
+| `providers/qoder/run.go` | Run/Balance/Refresh；401 → ensureFresh → 重放一次 |
+| `internal/hub/hub.go` | `qoderSaver` 按 MakeID 定位 store.UpdateCredential；注册 qoder provider |
+
+**测试数据**：`providers/qoder` 全绿（分类 / already / blocked / pending / quota 归一 / RT 轮换写回 / PAT 登录 / 授权 URL 形状）；全仓 6 包绿；gofmt / vet 干净。
+
+**协议级避坑（移植自三个开源实现交叉核对，详见第 5 节 P1-1 条目）**：
+1. 缺 UA 或 cosy-clienttype/version → 上游 **200 + 空活动列表**（不报错，最隐蔽）。
+2. CN 版发全套 `cosy-machine*` 派生头 → 每日活动被整条过滤；**只发最小五头**。
+3. RT 轮换一次性消费：同一调用里先 refresh 再用旧 RT 重试必失败；只读路径（reward 探测）绝不 refresh。
+4. 「今天」按 **UTC+8 10:00 换轮次**，不是自然日；`startAt < 本轮起点` 的 CLAIMED 是昨天的。
+5. 官方会把已领活动 `actionType` 降级成 `VIEW_DETAILS`，「已领」归类必须先于 actionType 过滤（判据：`CLAIMED + benefit.amount>0 + 本轮`）。
+
+### 4.1 上一轮（P0，2026-11-29）
 
 从零建立仓库并完成 P0 全部内容：
 
@@ -81,27 +107,18 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 
 ### 下一步（按优先级）
 
-**P1-1 Qoder CN 适配器**（协议细节已完整调研，见 `_upstream-ref/`）：
-- 登录：PKCE S256 + 浏览器授权 + 轮询 `GET /api/v1/deviceToken/poll?nonce=&verifier=&challenge_method=S256`（404/202 = pending，200 = `{token, refresh_token, expires_in(ms)}`）。**不是 RFC 8628 设备码**。CN `client_id=1c5e33e1-364d-4ce6-b02c-acaa81274a5c`，`redirect_uri=qoder-work-cn://`，base `https://openapi.qoder.com.cn`。
-- PAT 换 token：`POST /api/v1/jobToken/exchange {"personal_token":"pt-..."}` → `{token: jt-, refresh_token: jrt-, expires_in}`。
-- 续期：`POST /api/v1/deviceToken/refresh`（drt-）或 `/jobToken/refresh`（jrt-），**refresh token 严格轮换，必须立即写回并串行化**；只读探测路径绝不 refresh。触发：本地 `expiresAt` 剩余 <2 分钟或 HTTP 401。
-- 签到：`GET /sash/api/v1/me/campaigns` → 找 `actionType=CLAIM_BENEFIT && claimStatus=CLAIMABLE && benefit.kind∈{"",CREDITS}` → `POST .../{id}/claim` body `{}`。「今天」按 **UTC+8 10:00 换轮次**判定。
-- 请求头：CN **最小头**（`Accept / User-Agent: Qoder / Authorization / cosy-clienttype: 10 / cosy-version: 0.4.8`），**不发** `cosy-machine*` 与 `X-Request-ID/Origin/Referer`；缺 UA 或 cosy-clienttype/version 会 **200 + 空列表**（最隐蔽的坑）。
-- 额度：`GET /api/v2/quota/usage`（camelCase：`userQuota/addOnQuota/dedicatedResourcePackages`）或 `/api/v1/me/usage`（snake_case）。
-- 状态映射：`CLAIMED`/`replayed:true` → already；`BLOCKED+SAME_PERSON_ALREADY_CLAIMED` → blocked（6h 冷却）；`REDEMPTION_CODE_OUT_OF_STOCK` → 次日再试；`TOKEN_EXPIRE`/`12153` → session_dead。
-- 移植参考：`_upstream-ref/workbuddy2api-trae-qoder-minimax-panel/internal/ideauth/qoder_checkin.go`（Go，1531 行）、`_upstream-ref/qoder2api-hub/qoder_accounts.py`。
+**P1-1 收尾：Qoder CN 真实验证（阻塞在需要账号）**：
+- 代码与测试已完成（见 §4.0），但从未打过真实接口。
+- 最快路径：用户在 Qoder 网页版生成 PAT（`pt-` 开头）→ 面板/API 调 `Login(kind="pat")` → 真实 claim 一次 → 核对额度回读。
+- 验证通过后再做 **P1-2 Intl**（完整设备头，**必须用官方 `runtime-info.exe` 真指纹**（env 码 Intl=3 / CN=0，给错码每日活动静默消失），派生身份只用于 `X-Machine-ID/X-Session-ID`。base `openapi.qoder.sh`，`client_id=e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb`，不发 redirect_uri。Intl 的 `quota/usage` 不稳定，需候选路径矩阵探测）。
 
-**P1-2 Qoder Intl**：完整设备头（`cosy-machineid/machinetoken/machinetype/machinecode/machineos/machinehostname`），**必须用官方 `runtime-info.exe` 真指纹**（env 码 Intl=3 / CN=0，给错码每日活动静默消失），派生身份只用于 `X-Machine-ID/X-Session-ID`。base `openapi.qoder.sh`，`client_id=e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb`，不发 redirect_uri。Intl 的 `quota/usage` 不稳定，需候选路径矩阵探测。
-
-**P2**：任务中心（跨平台待办聚合）、积分趋势图（`store.Snapshots` 已有数据）、Webhook 通知、面板「标签/备注编辑」。
+**P2**：面板「添加 Qoder 账号」入口（调 Login）、任务中心（跨平台待办聚合）、积分趋势图（`store.Snapshots` 已有数据）、Webhook 通知、CI（go test + gofmt + govulncheck）。
 
 **P3 豆包**：Cookie 协议（`sessionid`），签到 `POST /alice/ug/campaign/landing/checkin {"scene":"pc_incentive_task_mvp_v3"}`，**仅个人账号有签到，工作版无**；纯 HTTP 对部分账号返回 710010702 需 CDP 浏览器）。**风险最高**（TraeWorkAssistant 作者账号被封），默认只做额度巡检 + 保活（`POST /alice/commerce/sale/subscription/quota/summary/`）。参考 `_upstream-ref/dsh-checkin-all/lib/providers/doubao.js`。
 
 **发布前待办**：
-- `git init` + 推 `wjf1/agent-account-hub`（MIT）。
-- 补 `README.md` 中英双语 + 截图（`docs/` 目录）。
-- GitHub 门面五件套（description / topics / LICENSE / README / homepage 无）。
-- CI：`go test` + `gofmt -l` + `govulncheck`。
+- 面板截图（`docs/`）+ README 引用。
+- CI workflow：`go test` + `gofmt -l` + `govulncheck`。
 - 计划任务开机自启（参考 wb2api 的 `start-gateway.cmd` 模式）。
 
 ### 接手切入点

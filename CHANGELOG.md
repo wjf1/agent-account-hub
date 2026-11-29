@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 新增
+- **Qoder 中国版适配器（P1-1）**：
+  - 登录：PAT 换 jobToken（`pt-` → `jt-`，24h）与 PKCE 设备授权流（浏览器授权 URL + 10 分钟轮询）两种方式。
+  - 签到：`/sash/api/v1/me/campaigns` 活动分类与领取；「今天」按东八区 10:00 换轮次判定（昨天的 CLAIMED 不算今日已签）；兼容官方把已领活动 `actionType` 降级成 `VIEW_DETAILS` 的表现；非 `CREDITS` 类活动（券/兑换码）跳过。
+  - 请求头：活动平台走「最小头」（`Accept / UA:Qoder / Bearer / cosy-clienttype:10 / cosy-version:0.4.8`）；缺 UA 或 cosy 头上游会静默返回空列表（已钉测试）。
+  - refresh token 严格轮换：per-account 串行锁 + `CredentialSaver` 回调强制落盘（RT 一次性消费，refresh 成功但写回失败视为烧凭据并上抛）。
+  - 额度：`/api/v2/quota/usage` 归一（`userQuota + addOnQuota + dedicatedPackages`；不可用包与永不过期占位剔除；最早到期时间进 `Balance.ExpiresAt`）。
+  - 结果映射：`replayed` → `already`；`SAME_PERSON_ALREADY_CLAIMED` / `REDEMPTION_CODE_OUT_OF_STOCK` → `blocked`；`TOKEN_EXPIRE` / `12153` → `session_dead`；401 自动续期并重放一次。
+  - hub 注册 qoder provider，RT 回写经 `qoderSaver` 按 ID 定位 store。
+
 ## [0.1.0] - 2026-11-29
 
 首个可用版本（P0）。多平台账号池网关骨架 + WorkBuddy 代理接入。
