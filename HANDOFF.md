@@ -99,6 +99,12 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 - **批量过滤**：`StartBatchFiltered` 支持 platform/group 参数（Total 取过滤后数量）；面板全部签到/余额跟随当前平台筛选。
 - 剩余未做：邮件实测（需 SMTP 账号）、cron 表达式、任务模板、TOTP、浏览器自动化引擎、多用户。
 
+### 4.5.3 TOTP 过码（2026-11-29 深夜，差异化支点 2 落地）
+
+- `internal/totp`：RFC 6238 生成器（SHA1/256/512、Digits/Period 可调），**RFC 附录 B 全部 18 条官方向量验证通过**；Base32 解码兼容小写/空格/连字符/无填充。
+- custom 适配器：凭据可选 `totp_secret`，headers/body 的 `{{totp}}` 占位符自动替换为当前 6 位动态码（30s 窗口）。
+- 踩坑记录：RFC 附录 B 手抄漏了 T=1111111109 行导致向量错位（实现无错），对照 RFC 原文校正——官方向量务必从原文整体复制。
+
 ## 5. 接力开发指引与待办
 
 ### 下一步（按优先级）

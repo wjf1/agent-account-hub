@@ -38,6 +38,7 @@ var dynamicIDs = map[string]bool{
 	"addImportBtn":    true,
 	"addImportState":  true,
 	"addCustomSvc":    true,
+	"addCustomTotp":   true,
 	"addCustomSubmit": true,
 	"addCustomCred":   true,
 	"addCustomState":  true,

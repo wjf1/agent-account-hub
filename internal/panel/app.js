@@ -445,6 +445,8 @@
     $('addBody').innerHTML = '<div class="add-hint">服务列表来自 config.json 的 custom_services 段。</div>' +
       '<select id="addCustomSvc" style="width:100%;margin:6px 0"><option value="">加载中…</option></select>' +
       '<textarea id="addCustomCred" placeholder="凭据（Bearer token 或 Cookie 串，按服务的 auth_style 注入）" style="width:100%;min-height:80px"></textarea>' +
+      '<div class="add-hint">可选：TOTP secret（Base32，服务开启两步验证时填，签到自动生成动态码 {{totp}}）</div>' +
+      '<input id="addCustomTotp" placeholder="JBSWY3DPEHPK3PXP（可留空）" style="width:100%;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:12px var(--mono)">'
       '<button id="addCustomSubmit">校验并入池</button><div id="addCustomState" class="state"></div>';
     api('GET', '/api/custom/services').then(function (r) {
       var sel = document.getElementById('addCustomSvc');
@@ -459,10 +461,13 @@
     document.getElementById('addCustomSubmit').addEventListener('click', function () {
       var svc = document.getElementById('addCustomSvc').value;
       var credText = document.getElementById('addCustomCred').value.trim();
+      var totp = document.getElementById('addCustomTotp').value.trim();
       var st = document.getElementById('addCustomState');
       if (!svc || !credText) { st.textContent = '请选择服务并粘贴凭据'; return; }
       st.textContent = '校验中…';
-      api('POST', '/api/custom/login', { service: svc, credential: credText }).then(function (r) {
+      var payload = { service: svc, credential: credText };
+      if (totp) payload.totp_secret = totp;
+      api('POST', '/api/custom/login', payload).then(function (r) {
         var j = r.json;
         if (j.ok) { toast('已入池: ' + (j.account_id || '')); addClose(); loadAll(); }
         else st.textContent = j.error || '失败';

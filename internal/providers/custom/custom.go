@@ -15,6 +15,7 @@ import (
 
 	"github.com/wjf1/agent-account-hub/internal/core"
 	"github.com/wjf1/agent-account-hub/internal/provider"
+	"github.com/wjf1/agent-account-hub/internal/totp"
 )
 
 // Service 是一个自定义签到服务定义（config.custom_services 的元素）。
@@ -85,14 +86,18 @@ func (p *Provider) Login(ctx context.Context, kind string, input map[string]stri
 	if cred == "" {
 		return nil, errors.New("custom: 缺少凭据")
 	}
+	secret := map[string]string{
+		"service":    name,
+		"credential": cred,
+	}
+	if tp := strings.TrimSpace(input["totp_secret"]); tp != "" {
+		secret["totp_secret"] = tp // Base32；任务执行时自动生成 {{totp}} 动态过码
+	}
 	return &provider.Credential{
 		Platform:  core.PlatformCustom,
 		Region:    core.RegionCN,
 		AccountID: name + ":" + mask(cred),
-		Secret: map[string]string{
-			"service":    name,
-			"credential": cred,
-		},
+		Secret:    secret,
 	}, nil
 }
 
@@ -112,6 +117,15 @@ func (p *Provider) Run(ctx context.Context, cred *provider.Credential, task core
 		return nil, err
 	}
 	credText := cred.Secret["credential"]
+	totpCode := ""
+	if tp := cred.Secret["totp_secret"]; tp != "" {
+		code, terr := totp.Generate(tp, time.Now(), totp.Default())
+		if terr != nil {
+			return &core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusUnknown,
+				Message: "TOTP 生成失败: " + terr.Error(), At: time.Now()}, nil
+		}
+		totpCode = code
+	}
 	method := svc.Method
 	if method == "" {
 		method = http.MethodPost
@@ -119,14 +133,14 @@ func (p *Provider) Run(ctx context.Context, cred *provider.Credential, task core
 	// 构造请求。
 	var body io.Reader
 	if svc.Body != "" {
-		body = strings.NewReader(strings.ReplaceAll(svc.Body, "{{credential}}", credText))
+		body = strings.NewReader(expandPlaceholders(svc.Body, credText, totpCode))
 	}
 	req, err := http.NewRequestWithContext(ctx, method, svc.URL, body)
 	if err != nil {
 		return nil, err
 	}
 	for k, v := range svc.Headers {
-		req.Header.Set(k, strings.ReplaceAll(v, "{{credential}}", credText))
+		req.Header.Set(k, expandPlaceholders(v, credText, totpCode))
 	}
 	switch svc.AuthStyle {
 	case "bearer":
@@ -222,6 +236,15 @@ func extractPath(raw []byte, path string) float64 {
 		return f
 	}
 	return 0
+}
+
+// expandPlaceholders 展开凭据与 TOTP 动态码占位。
+func expandPlaceholders(s, credText, totpCode string) string {
+	s = strings.ReplaceAll(s, "{{credential}}", credText)
+	if totpCode != "" {
+		s = strings.ReplaceAll(s, "{{totp}}", totpCode)
+	}
+	return s
 }
 
 // mask 凭据打码（首尾 3 位）。
