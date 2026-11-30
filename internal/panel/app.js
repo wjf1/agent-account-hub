@@ -55,10 +55,20 @@
     return '<span class="tag ' + (p === 'workbuddy' ? 'wb' : 'qd') + '">' + esc(name) + '</span>';
   }
 
+  // cooldownLabel 把冷却种类 + 剩余时长变成可读文案（用户需要知道是限流还是熔断）。
+  function cooldownLabel(a) {
+    var kind = a.cooldown_kind;
+    var name = kind === 'soft' ? '限流冷却' : kind === 'breaker' ? '异常熔断' : kind === 'hard' ? '额度耗尽' : '冷却';
+    var sec = a.cooldown_remaining_sec;
+    if (!sec || sec <= 0) return name;
+    var left = sec >= 3600 ? Math.floor(sec / 3600) + 'h' + Math.floor((sec % 3600) / 60) + 'm' : Math.ceil(sec / 60) + 'm';
+    return name + ' · ' + left;
+  }
+
   function statusHtml(a) {
     var s = a.status, label;
     if (s === 'ready') label = '可用';
-    else if (s === 'cooldown') label = '冷却中';
+    else if (s === 'cooldown') label = cooldownLabel(a);
     else if (s === 'session_dead') label = '登录失效';
     else if (s === 'disabled') label = '已停用';
     else label = s;

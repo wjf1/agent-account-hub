@@ -27,7 +27,10 @@ type Account struct {
 	BalanceAt        time.Time                         `json:"balance_at,omitempty"`
 	ConsecutiveFails int                               `json:"consecutive_fails"`
 	CooldownUntil    time.Time                         `json:"cooldown_until,omitempty"`
+	CooldownKind     string                            `json:"cooldown_kind,omitempty"`
+	SoftStreak       int                               `json:"soft_streak,omitempty"`
 	SessionDead      bool                              `json:"session_dead"`
+	SessionDeadFails int                               `json:"session_dead_fails,omitempty"`
 }
 
 // Status 计算账号当前的可读状态。
@@ -69,7 +72,10 @@ type diskAccount struct {
 	BalanceAt        time.Time                         `json:"balance_at,omitempty"`
 	ConsecutiveFails int                               `json:"consecutive_fails"`
 	CooldownUntil    time.Time                         `json:"cooldown_until,omitempty"`
+	CooldownKind     string                            `json:"cooldown_kind,omitempty"`
+	SoftStreak       int                               `json:"soft_streak,omitempty"`
 	SessionDead      bool                              `json:"session_dead"`
+	SessionDeadFails int                               `json:"session_dead_fails,omitempty"`
 }
 
 // sealedCredential 是加密后的凭据。

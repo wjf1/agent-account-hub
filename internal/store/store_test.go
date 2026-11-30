@@ -106,7 +106,7 @@ func TestRecordResultStateTransitions(t *testing.T) {
 	if got.ConsecutiveFails != 0 {
 		t.Errorf("成功后 ConsecutiveFails 应为 0，得 %d", got.ConsecutiveFails)
 	}
-	// 限流：进入冷却。
+	// 限流：进入软冷却，带 RetryAfter 时冷却到墙钟为止。
 	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusRateLimited, RetryAfter: 5 * time.Minute})
 	got, _ = s.Get(a.ID)
 	if got.CooldownUntil.Before(time.Now()) {
@@ -115,17 +115,106 @@ func TestRecordResultStateTransitions(t *testing.T) {
 	if got.Status() != "cooldown" {
 		t.Errorf("限流后状态应为 cooldown，得 %s", got.Status())
 	}
-	// 会话死：标记且不再调度。
+	if got.CooldownKind != CooldownSoft {
+		t.Errorf("限流应产生 soft 冷却，得 %q", got.CooldownKind)
+	}
+	// 恢复证据隔离：余额任务成功不解除限流冷却（限流只能到期自然恢复）。
+	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskBalance, Status: core.StatusSuccess})
+	got, _ = s.Get(a.ID)
+	if got.CooldownKind != CooldownSoft || got.CooldownUntil.Before(time.Now()) {
+		t.Errorf("余额成功不应解除限流冷却，得 kind=%q until=%v", got.CooldownKind, got.CooldownUntil)
+	}
+	// 会话失效：一次不杀号，连续 3 次才判死。
+	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusSessionDead})
+	got, _ = s.Get(a.ID)
+	if got.SessionDead {
+		t.Error("一次 SessionDead 不应判死（历史误判：13 个号全部 refresh 成功）")
+	}
+	if got.SessionDeadFails != 1 {
+		t.Errorf("SessionDeadFails 应为 1，得 %d", got.SessionDeadFails)
+	}
+	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusSessionDead})
 	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusSessionDead})
 	got, _ = s.Get(a.ID)
 	if !got.SessionDead {
-		t.Error("SessionDead 应被标记")
+		t.Error("连续 3 次 SessionDead 应判死")
 	}
 	// 重新登录后清除。
 	_ = s.UpdateCredential(a.ID, a.Credential)
 	got, _ = s.Get(a.ID)
 	if got.SessionDead {
 		t.Error("UpdateCredential 应清除 SessionDead")
+	}
+	if got.SessionDeadFails != 0 {
+		t.Errorf("UpdateCredential 应清零 SessionDeadFails，得 %d", got.SessionDeadFails)
+	}
+}
+
+// TestSoftCooldownNoEscalationWhileCooling 钉死「冷却中再被限流不翻倍」：
+// 补拉探测在冷却期间又吃到 429，不应递增 streak / 延长冷却（对标项目里
+// 「全池被推到 2h 封顶」的元凶）。
+func TestSoftCooldownNoEscalationWhileCooling(t *testing.T) {
+	s := newTestStore(t)
+	a := mkAcc(core.PlatformWorkBuddy, "uid-soft")
+	_ = s.Upsert(a)
+	// 第一次限流（无 RetryAfter）：soft 30m，streak=1。
+	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusRateLimited})
+	got, _ := s.Get(a.ID)
+	first := got.CooldownUntil
+	if got.SoftStreak != 1 || got.CooldownKind != CooldownSoft {
+		t.Fatalf("首次限流应 streak=1 soft，得 streak=%d kind=%q", got.SoftStreak, got.CooldownKind)
+	}
+	// 冷却中再次限流：不递增、不延长。
+	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusRateLimited})
+	got, _ = s.Get(a.ID)
+	if got.SoftStreak != 1 {
+		t.Errorf("冷却中再限流不应递增 streak，得 %d", got.SoftStreak)
+	}
+	if got.CooldownUntil.After(first) {
+		t.Errorf("冷却中再限流不应延长冷却：%v → %v", first, got.CooldownUntil)
+	}
+}
+
+// TestRetryAfterOverridesBackoff 钉死「有重置墙钟就用墙钟，不指数堆加」。
+func TestRetryAfterOverridesBackoff(t *testing.T) {
+	s := newTestStore(t)
+	a := mkAcc(core.PlatformWorkBuddy, "uid-ra")
+	_ = s.Upsert(a)
+	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusRateLimited, RetryAfter: 10 * time.Minute})
+	got, _ := s.Get(a.ID)
+	if got.SoftStreak != 0 {
+		t.Errorf("有 RetryAfter 时不应递增 streak，得 %d", got.SoftStreak)
+	}
+	// 冷却过期后再来一次带 RetryAfter 的限流：仍是 10m 封顶，不会翻倍。
+	a2, _ := s.Get(a.ID)
+	a2.CooldownUntil = time.Now().Add(-time.Second)
+	a2.CooldownKind = ""
+	_ = s.Upsert(a2)
+	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusRateLimited, RetryAfter: 10 * time.Minute})
+	got, _ = s.Get(a.ID)
+	remain := time.Until(got.CooldownUntil)
+	if remain > 11*time.Minute || remain < 9*time.Minute {
+		t.Errorf("RetryAfter 应精确采用墙钟（约 10m），得 %v", remain)
+	}
+}
+
+// TestBreakerExponential 熔断：连续未知失败 3 次后指数退避 30m×2^n，封顶 6h。
+func TestBreakerExponential(t *testing.T) {
+	s := newTestStore(t)
+	a := mkAcc(core.PlatformWorkBuddy, "uid-br")
+	_ = s.Upsert(a)
+	for i := 0; i < 3; i++ {
+		_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusUnknown})
+	}
+	got, _ := s.Get(a.ID)
+	if got.CooldownKind != CooldownBreaker {
+		t.Fatalf("连续 3 次未知失败应熔断，得 %q", got.CooldownKind)
+	}
+	// 成功可解除熔断（与 soft 不同：熔断由成功或到期恢复）。
+	_ = s.RecordResult(a.ID, core.TaskResult{Kind: core.TaskCheckin, Status: core.StatusSuccess})
+	got, _ = s.Get(a.ID)
+	if got.CooldownKind != "" {
+		t.Errorf("成功应解除熔断，得 %q", got.CooldownKind)
 	}
 }
 

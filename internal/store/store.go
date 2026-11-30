@@ -160,7 +160,10 @@ func (s *Store) flushAccounts() error {
 			BalanceAt:        a.BalanceAt,
 			ConsecutiveFails: a.ConsecutiveFails,
 			CooldownUntil:    a.CooldownUntil,
+			CooldownKind:     a.CooldownKind,
+			SoftStreak:       a.SoftStreak,
 			SessionDead:      a.SessionDead,
+			SessionDeadFails: a.SessionDeadFails,
 		})
 	}
 	b, err := json.MarshalIndent(out, "", "  ")

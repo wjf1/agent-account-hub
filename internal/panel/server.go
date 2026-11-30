@@ -128,6 +128,8 @@ type accountView struct {
 	CredExpiresAt *time.Time                        `json:"cred_expires_at,omitempty"`
 	CredKind      string                            `json:"cred_kind,omitempty"`
 	Group         string                            `json:"group,omitempty"`
+	CooldownKind  string                            `json:"cooldown_kind,omitempty"`
+	CooldownLeft  int64                             `json:"cooldown_remaining_sec,omitempty"`
 	LastResults   map[core.TaskKind]core.TaskResult `json:"last_results,omitempty"`
 }
 
@@ -173,6 +175,10 @@ func toView(a *store.Account) accountView {
 	if !a.CooldownUntil.IsZero() {
 		t := a.CooldownUntil
 		v.CooldownTo = &t
+		if secs := int64(time.Until(t).Seconds()); secs > 0 {
+			v.CooldownKind = a.CooldownKind
+			v.CooldownLeft = secs
+		}
 	}
 	if r, ok := a.LastResult[core.TaskCheckin]; ok {
 		v.Checkin = &r

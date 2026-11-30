@@ -148,8 +148,11 @@ func (s *Store) Revive(id string) error {
 		return ErrNotFound
 	}
 	a.SessionDead = false
+	a.SessionDeadFails = 0
 	a.ConsecutiveFails = 0
 	a.CooldownUntil = time.Time{}
+	a.CooldownKind = ""
+	a.SoftStreak = 0
 	a.UpdatedAt = time.Now()
 	return s.flushAccounts()
 }
@@ -171,28 +174,7 @@ func (s *Store) RecordResult(id string, res core.TaskResult) error {
 		At: res.At, Account: a.ID, Label: a.Label, Platform: a.Platform,
 		Kind: res.Kind, Reason: res.RawCode, Status: res.Status, Message: res.Message,
 	})
-	switch res.Status {
-	case core.StatusSuccess, core.StatusAlready:
-		a.ConsecutiveFails = 0
-		a.CooldownUntil = time.Time{}
-	case core.StatusSessionDead:
-		a.SessionDead = true
-		a.ConsecutiveFails++
-	case core.StatusRateLimited:
-		a.ConsecutiveFails++
-		cool := res.RetryAfter
-		if cool <= 0 {
-			cool = 30 * time.Minute
-		}
-		a.CooldownUntil = time.Now().Add(cool)
-	case core.StatusBlocked:
-		// 平台明确拒绝：不计失败（不是我们的错），今日不再重试由调度器处理。
-	case core.StatusUnknown:
-		a.ConsecutiveFails++
-		if a.ConsecutiveFails >= 3 {
-			a.CooldownUntil = time.Now().Add(time.Duration(a.ConsecutiveFails) * 30 * time.Minute)
-		}
-	}
+	applyResult(a, res)
 	return s.flushAccounts()
 }
 
@@ -206,8 +188,11 @@ func (s *Store) UpdateCredential(id string, cred *provider.Credential) error {
 	}
 	a.Credential = cred
 	a.SessionDead = false
+	a.SessionDeadFails = 0
 	a.ConsecutiveFails = 0
 	a.CooldownUntil = time.Time{}
+	a.CooldownKind = ""
+	a.SoftStreak = 0
 	a.UpdatedAt = time.Now()
 	return s.flushAccounts()
 }
@@ -239,4 +224,84 @@ func (s *Store) Snapshots(id string) []Snapshot {
 	out := make([]Snapshot, len(src))
 	copy(out, src)
 	return out
+}
+
+// 冷却种类常量（见 Account.CooldownKind 注释）。
+const (
+	CooldownSoft    = "soft"
+	CooldownBreaker = "breaker"
+	CooldownHard    = "hard"
+)
+
+// sessionDeadThreshold 是会话失效连续多少次才判死。
+// 对标项目经验：一次即杀导致过 13 个号全部误判（事后全部 refresh 成功）。
+const sessionDeadThreshold = 3
+
+// breakerThreshold / 指数退避参数（未知失败熔断）。
+const (
+	breakerThreshold = 3
+	breakerBase      = 30 * time.Minute
+	breakerMax       = 6 * time.Hour
+	softBase         = 30 * time.Minute
+	softMax          = 2 * time.Hour
+)
+
+// applyResult 是账号状态机的唯一写入口：按回执状态更新失败计数 / 冷却 / 会话死标记。
+// 四条规则（融合自对标项目的 applyErrorPolicy 与 NoteSessionDead）：
+//  1. 有重置墙钟（RetryAfter）时限流冷却到墙钟为止，封顶 2h，绝不指数堆加；
+//  2. 已在软冷却中再被限流不递增 streak（防止补拉探测把冷却越堆越厚）；
+//  3. 恢复证据隔离：soft 只能到期恢复，余额/签到成功不解除；hard/breaker 可被成功解除；
+//  4. 会话失效连续 N 次才判死，任一成功即清零。
+func applyResult(a *Account, res core.TaskResult) {
+	now := time.Now()
+	switch res.Status {
+	case core.StatusSuccess, core.StatusAlready:
+		a.ConsecutiveFails = 0
+		a.SessionDeadFails = 0
+		// 只解除 hard 与 breaker；soft（限流）必须到期自然恢复。
+		if a.CooldownKind != CooldownSoft {
+			a.CooldownUntil = time.Time{}
+			a.CooldownKind = ""
+		}
+	case core.StatusSessionDead:
+		a.ConsecutiveFails++
+		a.SessionDeadFails++
+		if a.SessionDeadFails >= sessionDeadThreshold {
+			a.SessionDead = true
+		}
+	case core.StatusRateLimited:
+		a.ConsecutiveFails++
+		// 已在软冷却中再被限流：不递增、不延长（规则 2）。
+		if a.CooldownKind == CooldownSoft && now.Before(a.CooldownUntil) {
+			return
+		}
+		var cool time.Duration
+		if res.RetryAfter > 0 {
+			// 规则 1：有重置墙钟就用墙钟，封顶 2h，不动 streak。
+			cool = minDur(res.RetryAfter, softMax)
+		} else {
+			a.SoftStreak++
+			cool = minDur(softBase<<(a.SoftStreak-1), softMax)
+		}
+		a.CooldownUntil = now.Add(cool)
+		a.CooldownKind = CooldownSoft
+	case core.StatusBlocked:
+		// 平台明确拒绝：不计失败（不是我们的错），今日不再重试由调度器处理。
+	case core.StatusUnknown:
+		a.ConsecutiveFails++
+		if a.ConsecutiveFails >= breakerThreshold {
+			exp := a.ConsecutiveFails - breakerThreshold
+			cool := minDur(breakerBase<<(exp), breakerMax)
+			a.CooldownUntil = now.Add(cool)
+			a.CooldownKind = CooldownBreaker
+		}
+	}
+}
+
+// minDur 取较小者（防溢出：移位前先夹住指数）。
+func minDur(a, b time.Duration) time.Duration {
+	if a > b || a <= 0 {
+		return b
+	}
+	return a
 }
