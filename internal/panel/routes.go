@@ -40,6 +40,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/export/history.csv", s.historyExport)
 	s.mux.HandleFunc("PATCH /api/accounts/{id}/group", s.setGroup)
 	s.mux.HandleFunc("GET /api/logs", s.logs)
+	s.mux.HandleFunc("GET /api/gateway/overview", s.gatewayOverview)
+	s.mux.HandleFunc("GET /api/gateway/logs", s.gatewayLogs)
+	s.mux.HandleFunc("GET /api/gateway/usage", s.gatewayUsage)
 }
 
 // healthz 探活。
@@ -47,20 +50,18 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version.Version, "time": time.Now()})
 }
 
-// index 返回页面。
+// index 返回页面。html 本身始终 no-cache（它是版本的入口，必须每次拿到最新引用），
+// 里面引用的 js/css 由 versionedPage 注入 ?v= 指纹后走 immutable 缓存。
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
-	b, _ := staticFS.ReadFile("index.html")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write(b)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(versionedPage())
 }
 
-// appJS 返回脚本。
+// appJS 返回脚本（带内容指纹缓存，见 assets.go）。
 func (s *Server) appJS(w http.ResponseWriter, r *http.Request) {
-	b, _ := staticFS.ReadFile("app.js")
-	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write(b)
+	serveAsset(w, r, "app.js", "application/javascript; charset=utf-8")
 }
 
 // overview 返回 KPI 与账号列表。

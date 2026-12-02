@@ -181,6 +181,7 @@
       renderAccounts();
     }).catch(fail);
     api('GET', '/api/logs').then(function (r) { renderLogs(r.json); }).catch(fail);
+    loadGateway();
   }
 
   function doAction(act, id) {
@@ -639,6 +640,125 @@
   });
 
   if (key()) $('keyInput').value = key();
+
+  // ---- 网关（wb2api）视图：透传 overview / usage / request_logs ----
+  var GW_LOGS = 30;
+  function loadGateway() {
+    var hours = $('gwHours').value || '72';
+    // 三路并发；任一失败不拖垮其它两路，整体离线时显示原因。
+    Promise.all([
+      api('GET', '/api/gateway/overview').then(function (r) { return r.json; }),
+      api('GET', '/api/gateway/usage?hours=' + hours).then(function (r) { return r.json; }).catch(function () { return null; }),
+      api('GET', '/api/gateway/logs?limit=' + GW_LOGS).then(function (r) { return r.json; }).catch(function () { return null; })
+    ]).then(function (rs) {
+      // overview 失败走 catch 分支（r.json 解析失败或 502）。
+      if (rs[0] && rs[0].ok === false) throw new Error(rs[0].error || 'wb2api 不可用');
+      renderGateway(rs[0], rs[1], rs[2]);
+    }).catch(function (e) {
+      $('gwState').textContent = e.message || 'wb2api 不可达';
+      $('gwState').className = 'gw-bad';
+      $('gwBody').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+    });
+  }
+  function fmtMs(ms) {
+    if (ms == null || isNaN(ms)) return '–';
+    return ms >= 10000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms).toLocaleString() + 'ms';
+  }
+  // gwAggTable 渲染一张 by_model / by_account 聚合表（数据来自 usage 接口的 KeyedAgg 数组）。
+  // 只列窗口内有请求的行，按请求数降序取前 8；空数据返回空串（不占版面）。
+  function gwAggTable(title, rows, nameOf) {
+    if (!rows || !rows.length) return '';
+    var list = rows.filter(function (r) { return (r.requests || 0) > 0; })
+      .sort(function (a, b) { return (b.requests || 0) - (a.requests || 0); })
+      .slice(0, 8);
+    if (!list.length) return '';
+    return '<div class="gw-sub">' + esc(title) + '（按请求数，前 ' + list.length + '）</div>' +
+      '<table><thead><tr><th>名称</th><th class="num">请求</th><th class="num">失败</th>' +
+      '<th class="num">Token</th><th class="num">积分</th><th class="num">平均延迟</th><th class="num">缓存命中</th></tr></thead><tbody>' +
+      list.map(function (r) {
+        var errPct = r.requests > 0 ? (r.errors || 0) / r.requests : 0;
+        return '<tr><td class="max">' + esc(nameOf(r)) + '</td>' +
+          '<td class="num">' + fmtNum(r.requests) + '</td>' +
+          '<td class="num' + (errPct > 0 ? ' gw-bad' : '') + '">' + fmtNum(r.errors || 0) + '</td>' +
+          '<td class="num">' + fmtNum(r.total_tokens) + '</td>' +
+          '<td class="num">' + fmtNum(r.credits) + '</td>' +
+          '<td class="num">' + fmtMs(r.avg_latency_ms) + '</td>' +
+          '<td class="num">' + (r.cache_hit_rate > 0 ? r.cache_hit_rate.toFixed(0) + '%' : '–') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  function renderGateway(ov, usage, logs) {
+    var accs = (ov && ov.accounts) || [];
+    var healthy = typeof (ov && ov.healthy) === 'number' ? ov.healthy
+      : accs.filter(function (a) { return !a.disabled && !a.dead_kind && !a.cooling; }).length;
+    var t = (usage && usage.totals) || null;
+    var html = '<div class="gw-kpis">' +
+      '<span>账号 <b>' + accs.length + '</b></span>' +
+      '<span>健康 <b>' + healthy + '</b></span>' +
+      '<span>已签到 <b>' + accs.filter(function (a) { return a.checkin_done; }).length + '</b></span>' +
+      '<span>积分 <b>' + fmtNum(accs.reduce(function (s, a) { return s + (a.credits || 0); }, 0)) + '</b></span>' +
+      '<span>窗口内请求 <b>' + (t ? fmtNum(t.requests) : '–') + '</b></span>' +
+      '<span>失败 <b class="' + (t && t.errors > 0 ? 'gw-bad' : '') + '">' + (t ? fmtNum(t.errors) : '–') + '</b></span>' +
+      '<span>Token <b>' + (t ? fmtNum(t.total_tokens) : '–') + '</b></span>' +
+      '<span>积分消耗 <b>' + (t ? fmtNum(t.credits) : '–') + '</b></span>' +
+      '<span>平均延迟 <b>' + (t ? fmtMs(t.avg_latency_ms) : '–') + '</b></span>' +
+    '</div>';
+    if (!accs.length) {
+      html += '<div class="empty">wb2api 池中无账号</div>';
+    } else {
+      html += '<div class="gw-sub">池内账号（' + accs.length + '）</div>' +
+        '<table><thead><tr><th>账号</th><th>地域</th><th>状态</th><th class="num">积分</th><th class="num">即将过期</th><th>今日签到</th><th>套餐</th></tr></thead><tbody>' +
+        accs.map(function (a) {
+          var st;
+          if (a.disabled) st = '<span class="st disabled"><i></i>' + esc(a.disabled_reason || '已禁用') + '</span>';
+          else if (a.dead_kind) st = '<span class="st session_dead"><i></i>' + esc(a.dead_kind) + '</span>';
+          else if (a.cooling) st = '<span class="st cooldown"><i></i>冷却中</span>';
+          else if (a.paused) st = '<span class="st disabled"><i></i>已暂停</span>';
+          else st = '<span class="st ready"><i></i>可用</span>';
+          return '<tr><td>' + esc(a.nickname || a.uid) + '</td><td>' + esc(a.realm) + '</td><td>' + st + '</td>' +
+            '<td class="num">' + fmtNum(a.credits) + '</td>' +
+            '<td class="num">' + (a.credits_expiring ? fmtNum(a.credits_expiring) : '–') + '</td>' +
+            '<td>' + (a.checkin_done ? '<span class="gw-ok">✓</span>' : '<span class="mute">–</span>') + '</td>' +
+            '<td>' + esc(a.member_tier || a.member_pkg || '–') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }
+    // 按模型 / 按账号聚合（usage.by_model / by_account，KeyedAgg：内嵌 Agg 的
+    // requests/errors/tokens/credits/avg_latency_ms/cache_hit_rate）。只展示窗口内有请求的，
+    // 按请求数降序，各取前 8——完整清单在 wb2api 面板，这里给的是"谁在烧、烧在哪"。
+    html += gwAggTable('按模型', usage && usage.by_model, function (r) { return r.key || '–'; });
+    html += gwAggTable('按账号', usage && usage.by_account, function (r) {
+      return r.extra || r.key || '–';  // by_account 的 extra 放昵称
+    });
+    if (logs && logs.entries && logs.entries.length) {
+      html += '<div class="gw-sub">最近请求（' + logs.entries.length + '）</div>' +        '<table><thead><tr><th>时间</th><th>模型</th><th>账号</th><th>结果</th><th class="num">耗时</th><th class="num">Token</th><th class="num">积分</th><th>Client</th></tr></thead><tbody>' +
+        logs.entries.map(function (e) {
+          var ok = e.ok !== false;
+          var outcome = esc(e.outcome || (ok ? 'ok' : 'fail')) + (e.attempts > 1 ? ' <span class="mute">×' + e.attempts + '</span>' : '');
+          // Token 列只在成功时有意义；失败请求该列显示上游状态码。
+          var tokCell = ok ? fmtNum(e.total_tokens) : esc(String(e.status || ''));
+          return '<tr><td>' + fmtTime(e.time) + '</td><td class="max">' + esc(e.model || e.path) + '</td><td class="max">' + esc(e.account) + '</td>' +
+            '<td><span class="' + (ok ? 'gw-ok' : 'gw-bad') + '">' + outcome + '</span></td>' +
+            '<td class="num">' + fmtMs(e.duration_ms) + '</td>' +
+            '<td class="num">' + tokCell + '</td>' +
+            '<td class="num">' + (e.credit_known ? fmtNum(e.credit) : '–') + '</td>' +
+            '<td class="max">' + esc(e.client_ip) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }
+    $('gwBody').innerHTML = html;
+    $('gwState').textContent = '已连接 · v' + (ov.version || '?');
+    $('gwState').className = 'gw-ok';
+  }
+  $('gwRefresh').addEventListener('click', loadGateway);
+  $('gwHours').addEventListener('change', loadGateway);
+  $('gwOpen').addEventListener('click', function (ev) {
+    // 外链地址来自 config.workbuddy.base_url；取不到时不跳转。
+    ev.preventDefault();
+    api('GET', '/api/config').then(function (r) {
+      var url = r.json.config && r.json.config.workbuddy && r.json.config.workbuddy.base_url;
+      if (!url) { toast('未配置 workbuddy.base_url'); return; }
+      window.open(url.replace(/\/$/, '') + '/panel/', '_blank');
+    }).catch(function (e) { toast(e.message); });
+  });
+
   loadAll();
   setInterval(loadAll, 30000);
 })();

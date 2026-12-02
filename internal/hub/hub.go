@@ -45,7 +45,7 @@ func New(cfg Config, log *slog.Logger) (*Hub, error) {
 		return nil, err
 	}
 	reg := provider.NewRegistry()
-	wb := workbuddy.New(cfg.WorkBuddy.BaseURL, cfg.WorkBuddy.APIKey, core.RegionCN)
+	wb := workbuddy.NewWithGap(cfg.WorkBuddy.BaseURL, cfg.WorkBuddy.APIKey, core.RegionCN, cfg.WorkBuddy.Gap)
 	reg.Register(wb)
 	qp := qoder.New("")
 	reg.Register(qp)
@@ -76,6 +76,9 @@ func (h *Hub) Store() *store.Store { return h.st }
 
 // Registry 返回 Provider 注册表。
 func (h *Hub) Registry() *provider.Registry { return h.reg }
+
+// Gateway 返回 WorkBuddy 代理适配器（面板「网关」视图透传 wb2api 状态用）。
+func (h *Hub) Gateway() *workbuddy.Provider { return h.wb }
 
 // Scheduler 返回调度器。
 func (h *Hub) Scheduler() *scheduler.Scheduler { return h.sched }

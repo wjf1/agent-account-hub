@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/wjf1/agent-account-hub/internal/notify"
 	"github.com/wjf1/agent-account-hub/internal/providers/custom"
@@ -19,6 +20,8 @@ type WorkBuddyConfig struct {
 	APIKey  string `json:"api_key"`  // 与 wb2api config.json 的 api_key 一致
 	// SyncEnabled 为 true 时自动从 wb2api 拉取账号进池（只读同步，不碰凭据）。
 	SyncEnabled bool `json:"sync_enabled"`
+	// Gap 覆盖多账号操作的最小间隔；0 用 provider 默认 3s。仅测试用（不落盘）。
+	Gap time.Duration `json:"-"`
 }
 
 // DoubaoConfig 是豆包适配器配置。签到默认关闭（风控最严）。

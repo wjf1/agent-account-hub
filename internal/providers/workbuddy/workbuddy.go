@@ -108,11 +108,20 @@ type Provider struct {
 
 // New 创建适配器。baseURL 为空时默认 http://127.0.0.1:7863。
 func New(baseURL, apiKey string, realm core.Region) *Provider {
+	return NewWithGap(baseURL, apiKey, realm, 3*time.Second)
+}
+
+// NewWithGap 创建适配器并指定多账号操作的最小间隔；gap<=0 用默认 3s。
+// 测试用 0 跳过等待（生产路径一律走 New）。
+func NewWithGap(baseURL, apiKey string, realm core.Region, gap time.Duration) *Provider {
 	if baseURL == "" {
 		baseURL = "http://127.0.0.1:7863"
 	}
 	if realm == "" {
 		realm = core.RegionCN
+	}
+	if gap <= 0 {
+		gap = 3 * time.Second
 	}
 	return &Provider{
 		cfg: Config{
@@ -121,7 +130,7 @@ func New(baseURL, apiKey string, realm core.Region) *Provider {
 		},
 		client: &http.Client{Timeout: 20 * time.Second},
 		realm:  realm,
-		gap:    3 * time.Second,
+		gap:    gap,
 	}
 }
 
