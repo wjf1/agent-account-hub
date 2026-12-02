@@ -1,0 +1,14 @@
+docs: 引入 LESSONS.md 三段式与 code-standards，AGENTS.md 索引化
+
+参照 yetone/magpie 的规范分层：AGENTS.md 只做索引（≤100 行），踩坑记录进
+LESSONS.md（三段式：加粗规则 + 证据 + Seen N×），稳定约束进 docs/code-standards.md
+（表格：规则 | 评审者看什么）。规则被 3 天以上重复发现的从 LESSONS 晋升到 standards。
+
+- LESSONS.md：12 条首批真实踩坑，素材来自原 AGENTS.md 的 4 条无结构避坑、
+  HANDOFF 的踩坑记录、v0.2.2 的修复项，以及本轮新增的两条（api() 封装漏
+  .then(r=>r.json)、外部字段的量纲别靠猜）。
+- docs/code-standards.md：四张表（Go / 存储 / 前端 / 工具链）。
+- AGENTS.md 瘦身为索引：必读指针表 + 概览 + 命令 + 目录 + 测试要求 + 发布流程；
+  同时修正三处过时描述（doubao 已实现而非"预留"、版本 SSOT 是 internal/version
+  而非 cmd/hub/main.go、网关透传文件缺失）。
+- CHANGELOG / HANDOFF / 双语 README 同步本轮全部变更。

@@ -40,6 +40,7 @@ GitHub 上「多平台签到」要么是桌面切号器（Rust/Tauri，MIT 或�
 - ✅ **统一结果语义**：七态（`success / already / blocked / rate_limited / pending / session_dead / unknown`），面板只认这七种。
 - ✅ **调度器**：每日首轮 + 每账号稳定随机抖动；窗口补拉（只处理未签账号）；余额定时刷新；单账号任务串行。
 - ✅ **WorkBuddy 接入**：代理模式，从 wb2api 只读同步账号，签到 / 余额 / 保活透传。
+- ✅ **网关视图**：面板顶部「网关」卡片透传 wb2api 的池状态 / 用量聚合 / 最近请求，在 hub 一个入口内看网关侧账号健康、积分消耗、请求成功率与延迟（24h / 72h / 7d / 全部切换），附 wb2api 面板直达链接。
 - ✅ **Qoder 接入（中国版 + 国际版）**：PKCE 设备授权流 / PAT / 手动贴 token；campaign 签到（东八区 10:00 轮次）；refresh token 严格轮换；额度归一；Intl 官方 runtime-info 真指纹。
 - ✅ **豆包接入**：本机 Cookie 自动导入（豆包客户端 / Chrome / Edge / Brave）+ 手动粘贴；额度百分比巡检；保活滑动续期回写；签到显式开关（工作版无签到）。
 - ✅ **cron 定时任务**：任意时间表（5 字段表达式）对匹配平台 / 分组的账号执行任务，类青龙面板。
@@ -51,7 +52,6 @@ GitHub 上「多平台签到」要么是桌面切号器（Rust/Tauri，MIT 或�
 - ✅ **Web 面板**：KPI 总览、账号池表（平台筛选 / 状态 / 积分条 / 行内操作）、全部签到、同步、环形日志。
 - ✅ **凭据加密**：AES-256-GCM 密封落盘，原子写，密钥不入库。
 - ✅ **零依赖**：纯 Go 标准库，单二进制，前端 go:embed。
-- 🚧 Qoder（P1）/ 豆包（P3）适配器——协议已调研，待实现。
 
 ## 架构
 
@@ -139,6 +139,9 @@ cp config.example.json config.json
 | POST | `/api/doubao/login` / `import-local` | 豆包 Cookie 入池 / 本机自动导入 |
 | GET | `/api/config`，POST `/api/config` | 在线读取 / 编辑（敏感值打码，热生效） |
 | GET | `/api/logs` | 环形日志（最新在前） |
+| GET | `/api/gateway/overview` | 透传 wb2api 池状态（整个池，含 global 账号） |
+| GET | `/api/gateway/usage?hours=72` | 透传 wb2api 用量聚合（0=全部历史，上限 1440） |
+| GET | `/api/gateway/logs?limit=100` | 透传 wb2api 最近请求（上限 500） |
 
 ## 风控红线
 

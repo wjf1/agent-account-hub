@@ -25,21 +25,22 @@ cmd/hub/              main.go（装配 + HTTP 服务 + 信号处理）、log.go�
 internal/core/        model.go：Platform / Region / TaskKind / Status 七态 / Balance / TaskResult / Window
 internal/provider/    provider.go：Provider 接口（Login/Refresh/Run/Balance）+ Registry
 internal/providers/
-  workbuddy/          代理模式：HTTP 调 wb2api /panel/api/*，不持有 WorkBuddy 凭据
-  qoder/              中国版原生协议：const/client/auth/checkin/quota/run/qoder 六文件
-  doubao/             预留目录，P3 填充
-internal/scheduler/   scheduler.go（Config/状态）、loop.go（启停/主循环/dispatch）、plan.go（首轮+补拉+余额判定）
-internal/store/       model.go / store.go（Open/flush）/ accounts.go（CRUD）/ crypto.go（AES-GCM + 原子写）
-internal/hub/         config.go / hub.go（Runner 实现、SyncWorkBuddy）
-internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.go、log.go（环形日志）、ring_handler.go、index.html、app.js
+  workbuddy/          代理模式：HTTP 调 wb2api /panel/api/*，不持有 WorkBuddy 凭据；gateway.go 透传 overview/usage/request_logs
+  qoder/              中国版 + 国际版原生协议：PKCE 设备授权 / PAT、campaign 签到、额度归一、真指纹设备身份
+  doubao/             Cookie 协议：额度巡检、保活滑动续期、签到显式开关、本机 Cookie 导入（DPAPI）
+  custom/             配置驱动的通用 HTTP 签到适配器（{{credential}} / {{totp}} 占位）
+internal/scheduler/   scheduler.go（Config/状态）、loop.go（启停/主循环/dispatch）、plan.go（首轮+补拉+余额判定）、cron*.go
+internal/store/       model.go / store.go（Open/flush）/ accounts.go（CRUD）/ crypto.go（AES-GCM + 原子写）/ lock.go
+internal/hub/         config.go / hub.go（Runner 实现、SyncWorkBuddy、阈值告警）/ threshold_test.go
+internal/panel/       server.go（鉴权/视图）、routes.go（API）、gateway.go（wb2api 透传）、embed.go、log.go、index.html、app.js
 ```
 
-**数据流**：`wb2api overview → SyncWorkBuddy → store.Account` → 调度器 `onTick` → `dispatch` → `Hub.RunTask`（取 Provider → Run → RecordResult → RecordBalance）→ 面板读 store。
+**数据流**：`wb2api overview → SyncWorkBuddy → store.Account` → 调度器 `onTick` → `dispatch` → `Hub.RunTask`（取 Provider → Run → RecordResult → RecordBalance → 阈值告警）→ 面板读 store。面板「网关」卡片另走 `panel/gateway.go → workbuddy.gateway.go → wb2api` 只读透传。
 
 **单一事实来源**：
 - 账号与运行态 = `data/accounts.json`（凭据 AES-GCM 密封，密钥 `data/master.key`）
 - 余额快照 = `data/snapshots.json`（30 天滚动）
-- 版本号 = `cmd/hub/main.go` 的 `version`
+- 版本号 = `internal/version/version.go` 的 `Version` 常量
 - 状态语义 = `core.Status` 七态，任何平台返回码必须映射到这里
 
 **设计决策**：
@@ -47,9 +48,46 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 - **推理与账号分离**：hub 不碰推理流量，magpie 的 wb2api provider 可保留也可移除，与 hub 无关。
 - **调度器与 Hub 解耦**：调度器通过 `Runner` 接口调 Hub，测试用桩替换。
 
-## 4. 最近一轮变更与交付成果（P3 完整版，2026-11-29 深夜）
+## 4. 最近一轮变更与交付成果（对照 magpie 的工程实践补齐，2026-12-01 晚）
 
-### 4.0 本轮总结（提交 5d55225 + 5480de3 + 434859b）
+### 4.0 本轮总结
+
+静态分析 `yetone/magpie`（44.2k★，Go + 原生 JS 零构建链，与 hub 同路）后提炼的第一梯队中 hub 侧的两项：
+
+| 交付 | 要点 |
+|---|---|
+| 内容指纹缓存 | `panel/assets.go`：ETag=sha256 前 12 字节 + `?v=` 前 6 字节注入；匹配 `immutable` 一年 / 无指纹协商 `304` / 过期指纹强制 `no-cache`。真实浏览器验证二次加载 `transferSize=0`（改造前每次全量下载 37KB） |
+| `LESSONS.md` + `docs/code-standards.md` | 11 条三段式踩坑记录（首批素材来自 AGENTS.md 原 4 条无结构避坑 + HANDOFF 踩坑记录 + v0.2.2 的修复项）；code-standards 四张表（Go / 存储 / 前端 / 工具链）。`AGENTS.md` 瘦身为索引 |
+
+**验证**：11 包全绿，gofmt / vet 干净。
+
+### 4.1 上一轮（网关视图，2026-12-01）
+
+起因是评估《Agent Account Hub × WorkBuddy2API 合并需求框架》（飞书）。文档在「代码未提供」前提下建议做代码级合并；对照两个仓库代码后结论是**不做合并、深化联邦**：
+
+| 文档断言 | 代码事实 |
+|---|---|
+| 资产割裂，额度无法联动 | hub 的 workbuddy provider 已是 wb2api 的客户端（代理模式、不持凭据），`Balance()` 直接读网关 overview |
+| 路由与故障转移是合并最大增量 | wb2api `internal/pool/pick.go` + `handler_chat.go` 已有加权选号 / 请求级轮换 / 按错误码冷却 |
+| 以 A 为主体并入 B 凭据 | A ≈1 万行 Go，B ≈7.4 万行；B 的 `auth.Auth` 被 `pool.entry` 状态机深度耦合，凭据回写必须归 B 单方 |
+
+**本轮交付**（只改 hub 仓库，wb2api 未动）：
+
+| 交付 | 要点 |
+|---|---|
+| 网关透传 API | `workbuddy/gateway.go`：`GatewayOverview / RequestLogs / Usage` 三个方法复用 `do()` 的鉴权与超时；`panel/gateway.go`：`GET /api/gateway/{overview,logs,usage}`，`limit` 夹 500、`hours` 夹 1440，上游错误映射 502 且不透出原始错误体 |
+| 面板网关卡片 | `#gwCard`：状态条（账号/健康/已签到/积分）+ 用量卡（请求/失败/Token/积分消耗/平均延迟，24h/72h/7d/全部切换）+ 池内账号表 + 最近 30 条请求表 + 「打开 wb2api 面板」外链（地址取自 `config.workbuddy.base_url`） |
+| 阈值告警钉子测试 | `hub/threshold_test.go`（hub 包首个测试）：假 wb2api + 假 webhook 端到端断言「WorkBuddy 账号余额低于阈值 → 发 `credit_below_threshold` → 同日不重复 → 恢复后不告 → 快照落盘」 |
+| 测试加速 | `workbuddy.NewWithGap` + `WorkBuddyConfig.Gap`（`json:"-"`）跳过 3s 间隔 |
+
+**验证**：11 包测试全绿（新增 6 例：provider 透传 2 / panel 路由 2 / hub 阈值 1 / 401 映射 1）；真实浏览器走查（7970 临时实例指向生产 wb2api）——13 账号渲染、用量数字随窗口切换正确变化（72h 801 请求 → 24h 94 请求）、「刷新」真实点击生效、外链真实点击打开 `7863/panel/`；祖先链 + `elementsFromPoint` 遮挡 + 6 个 id 唯一性断言全过。
+
+**踩坑记录**：
+- `api()` 封装返回 `{status, json}` 而非 json 本身——`Promise.all` 里 usage/logs 两路漏了 `.then(r => r.json)`，导致网关卡片首版用量列全显示 `–`。**真实点击「刷新」后 DOM 仍是 `–`，而 curl 直接打接口是通的**——这正是「脚本断言全绿、真实点击不对」的反向案例；靠网络面板确认 200 + 读页面内实际加载的 `app.js` 源码才定位。
+- `elementsFromPoint` 对视口外元素返回空数组，`.contains` 直接崩——遮挡断言前必须 `scrollIntoView`。
+- 完整踩坑清单已迁入 `LESSONS.md`（三段式），稳定约束在 `docs/code-standards.md`。
+
+### 4.2 P3 完整版（2026-11-29 深夜，提交 5d55225 + 5480de3 + 434859b）
 
 对比 13 个同类仓库后的改进路线，P2.5 四缺陷修复 + P3 全部落地：
 
@@ -73,11 +111,11 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 
 **踩坑记录**：bash 内联 node -e 多次吃掉 `$()`/反引号（app.js/server.go/config.go 各坏过一次）——一律改用 Write 脚本文件 + node 执行；Hub.StartBatch 严禁接收 HTTP r.Context()。
 
-### 4.1 更早轮次
+### 4.3 更早轮次
 
-- 4.1（原 P1-1 真实验证，2026-11-29 下午）：PKCE 设备授权全链路 + 多平台同池实测。
-- 4.2（原 P1-1 代码，2026-11-29 午）：qoder 包协议级实现与测试。
-- 4.3（原 P0，2026-11-29 晨）：仓库骨架 + WorkBuddy 代理 + 面板骨架。
+- P1-1 真实验证（2026-11-29 下午）：PKCE 设备授权全链路 + 多平台同池实测。
+- P1-1 代码（2026-11-29 午）：qoder 包协议级实现与测试。
+- P0（2026-11-29 晨）：仓库骨架 + WorkBuddy 代理 + 面板骨架。
 
 ## 4.5 对照需求文档的优化轮（2026-11-29 深夜）
 
@@ -107,8 +145,19 @@ internal/panel/       server.go（鉴权/视图）、routes.go（API）、embed.
 
 ## 5. 接力开发指引与待办
 
+### 与 WorkBuddy2API 的关系（本轮结论，接手前必读）
+
+- **不做代码级合并**。两个仓库各 ~1 万 / ~7.4 万行 Go，wb2api 没有 provider 抽象（上游域名/头族/错误码硬编码在 `internal/upstream/`），凭据 `auths/*.json` 由 wb2api 独占回写。合并的真实收益（单一控制台、额度联动、故障转移）中后两者本来就有，前者已由「网关卡片」近似达成。
+- **wb2api 侧的待办与本仓库无关但影响联合排期**：其工作区有一批未提交改动（Anthropic 缓存命中修复 + 未跟踪的 `internal/updater/` 一键更新 760 行），已部署生产未打 tag。任何跨仓库动作都应等它落地发版。
+- 若将来真要让 Qoder / 豆包也变成可调用的模型能力，那是 wb2api 自己的「抽 provider 接口」重构（从 `*upstream.Client` 具体类型抽出 `ChatStream/Refresh/FetchModels/Classify`），不是合并需求。
+- wb2api 凭据明文落盘，hub 的 `store/crypto.go` `sealCredential` 可直接移植过去——这是「凭据安全底线」真正该盯的点。
+
 ### 下一步（按优先级）
 
+**P1 网关视图增强**（本轮已交付聚合表）：
+- 网关卡片目前只读；可加「同步 wb2api」按钮联动（复用 `POST /api/sync`）、池内账号行点击跳转 wb2api 对应账号。
+- 已加「按模型 / 按账号」聚合表（`usage.by_model` / `by_account`，按请求数降序前 8，含缓存命中率）。
+- 可选：聚合表行点击 → 用 `usage` 的 `from/to` 参数下钻到该模型/账号的时序图。
 **P1-1 收尾：Qoder CN 真实验证（阻塞在需要账号）**：
 - 代码与测试已完成（见 §4.0），但从未打过真实接口。
 - 最快路径：用户在 Qoder 网页版生成 PAT（`pt-` 开头）→ 面板/API 调 `Login(kind="pat")` → 真实 claim 一次 → 核对额度回读。
@@ -130,6 +179,8 @@ P1 从 `internal/providers/qoder/` 开始，照 `workbuddy/workbuddy.go` 的结�
 ## 6. 关键避坑与运行约束
 
 - **服务启停需用户确认**：本仓库的实例是测试进程可自行启停；**wb2api（:7863）是生产**，停/起前必须征得用户书面确认。
+- **走查实例隔离**：UI 走查用临时端口（7970）+ 临时 `data_dir` + `sync_enabled:false` 起独立实例，不要占用 7870 生产实例；走查用的 `api_key` 从生产 `config.json` 读，不要打印完整值。
+- **前端是 `go:embed`**：改 `app.js` / `index.html` 后必须 `go build` 重打二进制再走查，浏览器 `ignoreCache` 重载——否则走查的是旧代码。
 - **不要在 Bash 里裸 `&` / nohup 起后台**：用工具的 `run_in_background`，否则 ZCode runtime 重启时 `taskkill /T` 会连带杀掉 host。
 - **凭据**：`data/master.key` 与 `accounts.json` 绝不入库（`.gitignore`）；面板 API 响应不含凭据；日志不打印 token。
 - **Windows 路径**：Go 代码里用 `filepath`；JSON 配置用正斜杠；传给 Node/Windows 原生程序前用 `cygpath -w`。

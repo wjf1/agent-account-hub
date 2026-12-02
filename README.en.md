@@ -26,6 +26,7 @@ Key design decisions:
 - **Unified result semantics**: seven states (`success / already / blocked / rate_limited / pending / session_dead / unknown`) — the panel only understands these.
 - **Scheduler**: daily first run with per-account stable jitter, window catch-up rounds, serial per-account execution.
 - **WorkBuddy adapter**: read-only account sync from wb2api; check-in / balance / keep-alive proxied.
+- **Gateway view**: a "Gateway" card at the top of the panel proxies wb2api's pool status / usage aggregates / recent requests, so account health, credit burn, request success rate and latency on the gateway side are visible from the single hub entry point (24h / 72h / 7d / all windows), with a direct link to the wb2api panel.
 - **Qoder adapter (CN)**: PKCE device-flow login, PAT exchange, campaign check-in, quota normalization, strict refresh-token rotation with forced persistence.
 - **Web panel**: KPI overview, account table (per-platform filter, credits bar, inline actions), add-account via device flow, per-account credit trend, ring log.
 - **Webhook notifications**: alert-only mode by default (session_dead / blocked / rate-limited / unknown).

@@ -4,11 +4,23 @@
 
 ## [Unreleased]
 
+### 新增
+- **网关卡片按模型 / 按账号聚合**：新增两张表，展示 `usage.by_model` / `by_account` 的请求数、
+  失败数、Token、积分消耗、平均延迟、前缀缓存命中率（按请求数降序取前 8）。解决「哪个模型在
+  烧积分」「哪个号在扛流量」要开 wb2api 面板才看得到的问题。
+- `LESSONS.md` 新增「外部字段的量纲别靠猜」：透传字段第一次展示时必须读对端赋值处确认量纲
+  ——本轮 `cache_hit_rate` 按 0-1 乘 100，实际已是百分数，真实数据跑出 `9141%` 才发现。
+- **静态资源内容指纹缓存**（参照 magpie 的 `revalidated` 中间件）：`index.html` 始终 `no-cache`，其中引用的 `app.js` 注入 `?v=<sha256 前 6 字节>`；带匹配指纹的请求回 `immutable` 一年，无指纹走 ETag 协商（`304`），过期指纹强制回 `no-cache`。真实浏览器验证二次加载 `transferSize=0`（改造前每次全量下载 37KB），并根除升级后「半新半旧界面」的启发式缓存风险。
+- `LESSONS.md`：踩坑记录三段式（规则 → 证据 → `Seen N×`），首批 11 条；重复 3 天以上的晋升到 `docs/code-standards.md`（表格：规则 | 评审者看什么）。`AGENTS.md` 瘦身为索引，不再内嵌风格约定与避坑。
+- **网关视图**：面板顶部新增「网关」卡片，透传 wb2api 的池状态 / 用量聚合 / 最近请求（`GET /api/gateway/overview|usage?hours=N|logs?limit=N`），在 hub 一个入口内即可查看网关侧账号健康、积分消耗、请求成功率与延迟，不必再开 wb2api 面板。上游错误统一映射 502 且不透出原始错误体（`api_key` 错误附带配置提示）。
+- `workbuddy.NewWithGap` 构造函数与 `hub.Config.WorkBuddy.Gap`（`json:"-"`，仅测试用）：跳过代理模式 3s 多账号间隔，hub 包测试从 9.5s 降到 0.3s。
+
 ### 修复
 - `config.example.json` 的 `email` 段误放顶层（schema 要求 `webhook.email`）——照抄示例邮件永远不生效；补回缺失的 `crons` 段与 `webhook.format` / `credit_thresholds` 字段。
 
 ### 文档
 - README 双语配置表补齐 `webhook.*` / `scheduler.crons` / `doubao.*` / `custom_services` 说明（英文版新增 Configuration 节）。
+- HANDOFF 补记「与 WorkBuddy2API 合并可行性」结论：不做代码级合并，保持两进程联邦（hub 为运营面板、wb2api 为网关宿主），并记录阈值告警链路已被测试钉死。
 
 ## [0.2.2] - 2026-11-29
 
